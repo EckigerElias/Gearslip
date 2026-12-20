@@ -18,27 +18,26 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
- * What every car button shows: the usual ripple when pressed, and a ring in the accent color
+ * What every car button shows: the usual ripple when pressed, and a white ring with a dark outline
  * while the knob or D-pad is on it. Cars without a knob never see the ring, since nothing takes
  * focus while the screen is in touch mode.
  *
  * It replaces the theme's ripple (LocalIndication) for the whole car UI, so any `clickable` that
  * doesn't pass its own indication gets the ring for free.
  */
-internal class FocusRingIndication(private val color: Color) : IndicationNodeFactory {
+internal object FocusRingIndication : IndicationNodeFactory {
     private val ripple = ripple()
 
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        FocusRingNode(ripple.create(interactionSource), interactionSource, color)
+        FocusRingNode(ripple.create(interactionSource), interactionSource)
 
-    override fun equals(other: Any?) = other is FocusRingIndication && other.color == color
-    override fun hashCode() = color.hashCode()
+    override fun equals(other: Any?) = this === other
+    override fun hashCode() = System.identityHashCode(this)
 }
 
 private class FocusRingNode(
     rippleNode: DelegatableNode,
     private val source: InteractionSource,
-    private val color: Color,
 ) : DelegatingNode(), DrawModifierNode {
     private var focused = false
 
@@ -66,19 +65,21 @@ private class FocusRingNode(
         if (!focused) return
         // Inside the button's bounds, since most buttons clip to their shape: drawn outside, a
         // rounded tile would cut its own ring off.
-        val width = RING_WIDTH.toPx()
-        val radius = minOf(CORNER.toPx(), size.minDimension / 2)
-        drawRoundRect(
-            color,
-            topLeft = Offset(width / 2, width / 2),
-            size = Size(size.width - width, size.height - width),
-            cornerRadius = CornerRadius(radius),
-            style = Stroke(width),
-        )
+        val ringWidth = RING_WIDTH.toPx()
+        val outlineWidth = ringWidth + 2 * OUTLINE_WIDTH.toPx()
+        if (size.minDimension <= outlineWidth) return
+
+        val inset = outlineWidth / 2
+        val topLeft = Offset(inset, inset)
+        val ringSize = Size(size.width - outlineWidth, size.height - outlineWidth)
+        val radius = CornerRadius(minOf(CORNER.toPx(), ringSize.minDimension / 2))
+        drawRoundRect(Color.Black, topLeft, ringSize, radius, style = Stroke(outlineWidth))
+        drawRoundRect(Color.White, topLeft, ringSize, radius, style = Stroke(ringWidth))
     }
 
     private companion object {
-        val RING_WIDTH = 3.dp
+        val RING_WIDTH = 4.dp
+        val OUTLINE_WIDTH = 1.dp
         val CORNER = 16.dp
     }
 }

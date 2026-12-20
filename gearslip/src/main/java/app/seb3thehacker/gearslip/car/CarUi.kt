@@ -218,7 +218,7 @@ fun CarUi() {
         LocalGsTheme provides GsThemes.byId(uiThemeId),
     ) {
         MaterialTheme(colorScheme = colors) {
-          CompositionLocalProvider(LocalIndication provides FocusRingIndication(MaterialTheme.colorScheme.primary)) {
+          CompositionLocalProvider(LocalIndication provides FocusRingIndication) {
             Surface(
                 Modifier
                     .fillMaxSize()
@@ -258,6 +258,7 @@ fun CarUi() {
                     )
                 }
                 val screen = navigator.current
+                val taskbarFocus = remember(screen) { TaskbarFocus(screen) }
                 val safetyWarningSeen by CarSettings.hasSeenSafetyWarning.collectAsState()
                 val keyboardVisible by CarKeyboardVisibility.state
                 // The bar always lies over the map and every other screen rather than taking a row
@@ -279,6 +280,7 @@ fun CarUi() {
                 val homeInset = if (barShown) NAV_BAR_HEIGHT else 0.dp
                 // Only the screen that asked: going Home or anywhere else ends it.
                 val fullscreen = CarFullscreen.active && screen != CarScreen.Home
+                val contentFocus = Modifier.taskbarNavigation(taskbarFocus, keyboardVisible)
                 BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
                 CompositionLocalProvider(LocalShortScreen provides (maxHeight < SHORT_SCREEN_HEIGHT)) {
                 Column(Modifier.fillMaxSize()) {
@@ -288,7 +290,7 @@ fun CarUi() {
                     }
                     // Header navigation (breadcrumb trail) - off for now, kept to tweak later.
                     // BreadcrumbBar(navigator)
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().then(if (screen == CarScreen.Home) contentFocus else Modifier)) {
                         // Home never leaves the composition; other screens cover it. Dropping it
                         // would tear down the map's surface, and coming back would then show black
                         // while the nav app redrew on a new one.
@@ -340,14 +342,14 @@ fun CarUi() {
                                     .pointerInput(Unit) { detectTapGestures { } },
                             ) {
                                 Box(
-                                    Modifier.fillMaxSize().graphicsLayer {
+                                    Modifier.fillMaxSize().then(if (screen == shown) contentFocus else Modifier).graphicsLayer {
                                         if (!fromHome) alpha = enter.value
                                         translationY = (1f - enter.value) * 16.dp.toPx()
                                     },
                                 ) {
                                     when (shown) {
                                         CarScreen.Home -> Unit
-                                        CarScreen.Apps -> CarLauncher()
+                                        CarScreen.Apps -> CarLauncher(taskbarFocus)
                                         CarScreen.Media -> CompositionLocalProvider(
                                             LocalNavBarInset provides if (!keyboardVisible && !fullscreen) NAV_BAR_HEIGHT else 0.dp,
                                         ) { mediaApp?.let { MediaScreen(it) { navigator.back() } } }
@@ -393,7 +395,7 @@ fun CarUi() {
                                 Modifier.align(Alignment.BottomCenter),
                                 enter = androidx.compose.animation.slideInVertically { it },
                                 exit = androidx.compose.animation.slideOutVertically { it },
-                            ) { CarNavBar(navigator) }
+                            ) { CarNavBar(navigator, taskbarFocus) }
                         }
                         if (fullscreen) {
                             androidx.compose.animation.AnimatedVisibility(

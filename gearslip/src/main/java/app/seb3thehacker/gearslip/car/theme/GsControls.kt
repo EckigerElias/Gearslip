@@ -275,10 +275,12 @@ private fun Modifier.gsPressable(
     val look = gsLook()
     // Reached with the car's knob or D-pad rather than a finger: a ring shows where focus is.
     val focused by source.collectIsFocusedAsState()
-    val ring = MaterialTheme.colorScheme.primary
     return this
         .scale(if (pressed) look.pressedScale else 1f)
-        .then(if (focused) Modifier.border(3.dp, ring, shape) else Modifier)
+        .then(if (focused) Modifier
+            .border(1.dp, Color.Black, shape)
+            .border(4.dp, Color.White, shape)
+            .border(5.dp, Color.Black, shape) else Modifier)
         .combinedClickable(
             interactionSource = source,
             indication = null,

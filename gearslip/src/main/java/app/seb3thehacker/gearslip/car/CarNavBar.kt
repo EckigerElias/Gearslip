@@ -5,6 +5,9 @@ import androidx.compose.material.icons.filled.Call
 import app.seb3thehacker.gearslip.call.CarCalls
 import app.seb3thehacker.gearslip.call.CallUiState
 import androidx.compose.foundation.Image
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
@@ -154,7 +157,7 @@ private fun BreadcrumbBar(navigator: CarNavigator) {
  * more room.
  */
 @Composable
-internal fun CarNavBar(navigator: CarNavigator) {
+internal fun CarNavBar(navigator: CarNavigator, taskbarFocus: TaskbarFocus) {
     val battery by CarEnvironment.battery.collectAsState()
     val now by rememberNow()
     val weather by Weather.state.collectAsState()
@@ -174,7 +177,9 @@ internal fun CarNavBar(navigator: CarNavigator) {
     val overPlayer = navigator.current == CarScreen.Media
     val navMic by CarSettings.navMic.collectAsState()
     Surface(color = if (overPlayer) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(NAV_BAR_HEIGHT).padding(horizontal = 10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+            taskbarFocus.fromBar(event)
+        }.height(NAV_BAR_HEIGHT).padding(horizontal = 10.dp)) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 // Home and Apps are two different places now, not a toggle on one button - the
                 // breadcrumb trail is how you retrace your steps, but reaching for either of
@@ -182,7 +187,20 @@ internal fun CarNavBar(navigator: CarNavigator) {
                 // first.
                 NavHomeButton(navigator, entries, running)
                 Spacer(Modifier.width(6.dp))
-                NavItem(MediaIcons.Apps, navigator.current == CarScreen.Apps) { navigator.apps() }
+                val apps = remember { FocusRequester() }
+                DisposableEffect(taskbarFocus, apps) {
+                    taskbarFocus.apps = apps
+                    onDispose { if (taskbarFocus.apps === apps) taskbarFocus.apps = null }
+                }
+                androidx.compose.runtime.LaunchedEffect(taskbarFocus, taskbarFocus.pending) {
+                    if (taskbarFocus.pending) {
+                        taskbarFocus.pending = false
+                        taskbarFocus.toBar()
+                    }
+                }
+                NavItem(MediaIcons.Apps, navigator.current == CarScreen.Apps, Modifier.focusRequester(apps)) {
+                    navigator.apps()
+                }
                 if (navMic) {
                     Spacer(Modifier.width(6.dp))
                     NavAssistantIcon()
@@ -411,8 +429,8 @@ private fun NavAssistantIcon() {
 private val NAV_ITEM_PADDING = 8.dp
 
 @Composable
-private fun NavItem(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    GsIconBox(onClick, colors = navColors(selected), latched = selected) {
+private fun NavItem(icon: ImageVector, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    GsIconBox(onClick, modifier, colors = navColors(selected), latched = selected) {
         Icon(icon, contentDescription = null, modifier = Modifier.padding(NAV_ITEM_PADDING).size(28.dp))
     }
 }

@@ -176,6 +176,7 @@ tasks.register("renameApk") {
     doLast {
         val rootBuildDir = rootProject.layout.buildDirectory.get().asFile
         layout.buildDirectory.dir("outputs/apk").get().asFile.walkTopDown()
+            .onEnter { it.name != "androidTest" }
             .filter { it.extension == "apk" }
             .toList()
             .forEach { apk ->

@@ -15,13 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
+import android.view.KeyEvent
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.seb3thehacker.gearslip.AppSettings
@@ -298,7 +300,7 @@ internal fun launchEntry(entry: Entry, navigator: CarNavigator, frame: CarEnviro
 
 /** The app launcher: every app as an icon grid, grouped Phone, Maps, Music, Messaging, Web, Screen sharing, Settings. */
 @Composable
-fun CarLauncher() {
+internal fun CarLauncher(taskbarFocus: TaskbarFocus) {
     val context = LocalContext.current
     val navigator = LocalCarNavigator.current
     val frame by CarEnvironment.frame.collectAsState()
@@ -330,14 +332,15 @@ fun CarLauncher() {
 
     // With the knob, the first move on this screen lands on the app opened last rather than on
     // the first button anywhere on screen (issue #74). After that the knob moves as usual, out to
-    // the nav bar and back; nudging up or down already jumps a row.
+    // the nav bar and back.
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val inputMode = LocalInputModeManager.current
     val lastFocus = remember { FocusRequester() }
     val lastId = remember { AppSettings.getString(context, KEY_LAST_APP, "") }
     val lastIndex = tiles.indexOfFirst { it.id == lastId }.coerceAtLeast(0)
     val focusIndex by rememberUpdatedState(lastIndex)
-    DisposableEffect(Unit) {
+    DisposableEffect(taskbarFocus) {
         var used = false
         val taker = CarKeys.KnobTaker { event ->
             if (used || event == CarKeys.KnobEvent.Back || (event is CarKeys.KnobEvent.Key && !event.down)) {
@@ -345,9 +348,15 @@ fun CarLauncher() {
             }
             used = true
             scope.launch {
+                // This first event bypasses ScreenProjector, which normally exits touch mode.
+                inputMode.requestInputMode(InputMode.Keyboard)
                 gridState.scrollToItem(focusIndex)
                 withFrameNanos { }
                 runCatching { lastFocus.requestFocus() }
+                // Seed the return tile without swallowing the first downward nudge.
+                if (event is CarKeys.KnobEvent.Key && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    taskbarFocus.toBar()
+                }
             }
             true
         }
@@ -365,7 +374,10 @@ fun CarLauncher() {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(tiles) { i, tile -> AppTile(tile, if (i == lastIndex) Modifier.focusRequester(lastFocus) else Modifier) }
+        itemsIndexed(tiles) { i, tile ->
+            val initial = if (i == lastIndex) Modifier.focusRequester(lastFocus) else Modifier
+            AppTile(tile, initial.launcherTile(taskbarFocus, i))
+        }
         if (shizukuReady && phoneApps.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
@@ -375,8 +387,11 @@ fun CarLauncher() {
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            items(phoneApps, key = { "native:" + it.packageName }) { app ->
-                AppTile(Tile(app.label, app.icon) { navigator.open(NATIVE_APP_PREFIX + app.packageName) })
+            itemsIndexed(phoneApps, key = { _, app -> "native:" + app.packageName }) { i, app ->
+                AppTile(
+                    Tile(app.label, app.icon) { navigator.open(NATIVE_APP_PREFIX + app.packageName) },
+                    Modifier.launcherTile(taskbarFocus, tiles.size + 1 + i),
+                )
             }
         }
     }
