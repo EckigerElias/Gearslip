@@ -27,6 +27,7 @@ class CarApp(
 object CarApps {
 
     val all: List<CarApp> = listOf(
+        CarApp("trips", "Trips & fuel", R.string.drive_tools, Icons.Filled.List) { DriveTools(car = true) },
         CarApp("web", "Browser", R.string.app_browser, Icons.Filled.Search) {
             WebApp(content = ProjectedContent.resolve(LocalContext.current))
         },

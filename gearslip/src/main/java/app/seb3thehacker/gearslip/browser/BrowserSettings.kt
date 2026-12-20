@@ -42,6 +42,7 @@ object BrowserSettings {
 
     private const val FILE = "browser"
     private const val KEY_BOOKMARKS = "bookmarks"
+    private const val KEY_VIDEO_LIST = "youtube_video_list"
     private const val KEY_SEARCH = "search_engine"
     private const val KEY_ADBLOCK = "adblock"
     private const val KEY_YOUTUBE = "adblock_youtube"
@@ -56,13 +57,16 @@ object BrowserSettings {
         FilterList("easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", builtIn = true, enabled = true),
     )
 
+    const val YOUTUBE_HOME = "https://m.youtube.com"
+
     /** What a new install's start page offers, until the driver changes it. */
     private val DEFAULT_BOOKMARKS = listOf(
-        Bookmark("YouTube", "https://m.youtube.com"),
+        Bookmark("YouTube", YOUTUBE_HOME),
         Bookmark("Wikipedia", "https://en.m.wikipedia.org"),
     )
 
     private val bookmarksFlow = MutableStateFlow<List<Bookmark>>(emptyList())
+    private val videoListFlow = MutableStateFlow(true)
     private val searchFlow = MutableStateFlow(SearchEngine.DUCKDUCKGO)
     private val adBlockFlow = MutableStateFlow(true)
     private val youTubeFlow = MutableStateFlow(true)
@@ -70,6 +74,7 @@ object BrowserSettings {
     private val plainHttpOkFlow = MutableStateFlow<Set<String>>(emptySet())
 
     val bookmarks: StateFlow<List<Bookmark>> = bookmarksFlow
+    val videoList: StateFlow<Boolean> = videoListFlow
     val searchEngine: StateFlow<SearchEngine> = searchFlow
     val adBlock: StateFlow<Boolean> = adBlockFlow
     val youTubeAdBlock: StateFlow<Boolean> = youTubeFlow
@@ -87,6 +92,7 @@ object BrowserSettings {
             if (prefs != null) return
             val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             bookmarksFlow.value = if (p.contains(KEY_BOOKMARKS)) readBookmarks(p.getString(KEY_BOOKMARKS, "[]").orEmpty()) else DEFAULT_BOOKMARKS
+            videoListFlow.value = p.getBoolean(KEY_VIDEO_LIST, true)
             searchFlow.value = SearchEngine.entries.firstOrNull { it.id == p.getString(KEY_SEARCH, null) } ?: SearchEngine.DUCKDUCKGO
             adBlockFlow.value = p.getBoolean(KEY_ADBLOCK, true)
             youTubeFlow.value = p.getBoolean(KEY_YOUTUBE, true)
@@ -174,6 +180,11 @@ object BrowserSettings {
             ' ' !in text && '.' in text -> "https://$text"
             else -> searchFlow.value.search(text)
         }
+    }
+
+    fun setVideoList(on: Boolean) {
+        videoListFlow.value = on
+        prefs?.edit()?.putBoolean(KEY_VIDEO_LIST, on)?.apply()
     }
 
     // Ad blocking

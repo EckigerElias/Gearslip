@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.seb3thehacker.gearslip.R
 import app.seb3thehacker.gearslip.car.theme.GsColors
 import app.seb3thehacker.gearslip.car.theme.withTintedSurfaces
+import app.seb3thehacker.gearslip.car.theme.withAccent
 import app.seb3thehacker.gearslip.car.theme.GsIconBox
 import app.seb3thehacker.gearslip.car.theme.GsIconButton
 import app.seb3thehacker.gearslip.car.theme.GsButton
@@ -125,7 +126,10 @@ fun CarUi() {
         AppTheme.LIGHT -> false
         AppTheme.DARK -> true
     }
-    val colors = (if (dark) dynamicDarkColorScheme(appContext) else dynamicLightColorScheme(appContext)).withTintedSurfaces(dark, darkStyle)
+    val accent by CarSettings.accent.collectAsState()
+    val colors = (if (dark) dynamicDarkColorScheme(appContext) else dynamicLightColorScheme(appContext))
+        .withAccent(accent, dark)
+        .withTintedSurfaces(dark, darkStyle)
     val base = LocalDensity.current
     val insets by CarEnvironment.insets.collectAsState()
     val navigator = remember {
@@ -134,6 +138,8 @@ fun CarUi() {
         val shown = CarApps.shown(LauncherMode.active.value, LauncherMode.canCall(appContext)).any { it.id == start }
         CarNavigator(if (shown) start else CarSettings.HOME)
     }
+    val startPanel by CarSettings.startPanel.collectAsState()
+    LaunchedEffect(navigator, startPanel) { navigator.selectPanel(startPanel) }
     val controlsWake = remember { MapControlsWake() }
     LaunchedEffect(controlsWake) {
         // Sleeps until the next thing is due to hide, rather than waking four times a second all
@@ -185,18 +191,34 @@ fun CarUi() {
     LaunchedEffect(navigator) {
         CarKeys.screenKeys.collect { key ->
             when (key) {
-                CarKeys.ScreenKey.BACK -> when {
+                MmiAction.BACK -> when {
                     navigator.appMenu != null -> navigator.dismissAppMenu()
                     VoiceReply.state.value.phase != VoiceReply.Phase.IDLE -> VoiceReply.cancel()
                     else -> navigator.back()
                 }
                 // Home is the dashboard, over the map, so Back from it lands on the map.
-                CarKeys.ScreenKey.HOME -> { navigator.home(); navigator.dashboard() }
-                CarKeys.ScreenKey.MAP -> navigator.home()
-                CarKeys.ScreenKey.MEDIA ->
+                MmiAction.HOME -> { navigator.home(); navigator.dashboard() }
+                MmiAction.MAP -> navigator.home()
+                MmiAction.MEDIA ->
                     if (CarServices.mediaApp.value != null || CarServices.reopenLastMedia()) navigator.media()
                     else navigator.apps()
-                CarKeys.ScreenKey.PHONE -> BuiltInApps.Phone.open(navigator)
+                MmiAction.PHONE -> BuiltInApps.Phone.open(navigator)
+                MmiAction.OFF -> Unit
+                MmiAction.APPS -> navigator.apps()
+                MmiAction.PREVIOUS_SCREEN -> {
+                    if (navigator.previousDestination == CarScreen.Media &&
+                        CarServices.mediaApp.value == null && !CarServices.reopenLastMedia()
+                    ) navigator.apps() else navigator.previousScreen()
+                }
+                MmiAction.SPLIT -> navigator.toggleSplit()
+                MmiAction.NEXT_PANEL -> navigator.nextPanel()
+                MmiAction.SWAP_SIDE -> CarSettings.setPlayerLeft(!CarSettings.playerLeft.value)
+                MmiAction.PLAY_PAUSE -> CarServices.media.togglePlay()
+                MmiAction.NEXT -> CarServices.media.next()
+                MmiAction.PREVIOUS -> CarServices.media.previous()
+                MmiAction.WEATHER -> navigator.weather()
+                MmiAction.BROWSER -> BuiltInApps.Web.open(navigator)
+                MmiAction.SETTINGS -> navigator.settings()
             }
         }
     }

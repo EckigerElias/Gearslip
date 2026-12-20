@@ -52,6 +52,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import app.seb3thehacker.gearslip.AppSettings
+import app.seb3thehacker.gearslip.browser.BrowserSettings
+import app.seb3thehacker.gearslip.car.BrowserMemory
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,11 +67,18 @@ import app.seb3thehacker.gearslip.car.LauncherMode
 import app.seb3thehacker.gearslip.car.CarSettings
 import app.seb3thehacker.gearslip.car.LauncherCache
 import app.seb3thehacker.gearslip.car.NavBarMode
+import app.seb3thehacker.gearslip.car.SidePanel
+import app.seb3thehacker.gearslip.car.splitWidthChoices
+import app.seb3thehacker.gearslip.car.CarKeys
+import app.seb3thehacker.gearslip.car.MmiButton
+import app.seb3thehacker.gearslip.car.MmiAction
 import app.seb3thehacker.gearslip.car.NightMode
 import app.seb3thehacker.gearslip.car.Units
 import app.seb3thehacker.gearslip.car.TouchScale
 import app.seb3thehacker.gearslip.car.VideoQuality
+import app.seb3thehacker.gearslip.car.VoiceLanguage
 import app.seb3thehacker.gearslip.car.theme.GsThemes
+import app.seb3thehacker.gearslip.car.theme.CarAccent
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +90,9 @@ enum class CarGroup(@param:StringRes val title: Int) {
     FAVOURITES(R.string.favourites_title),
     SCREEN(R.string.car_group_screen),
     NAV_BAR(R.string.car_group_nav_bar),
+    DRIVES(R.string.drive_tools),
+    MMI(R.string.mmi_group),
+    SPLIT(R.string.split_group),
     SOUND(R.string.car_group_sound),
     CONNECTION(R.string.settings_connection),
     PLACES(R.string.places_title),
@@ -103,6 +116,9 @@ private val CarGroup.icon: androidx.compose.ui.graphics.vector.ImageVector
         CarGroup.FAVOURITES -> androidx.compose.material.icons.Icons.Filled.Favorite
         CarGroup.SCREEN -> HomeIcons.Screen
         CarGroup.NAV_BAR -> HomeIcons.Dock
+        CarGroup.DRIVES -> Icons.Filled.Place
+        CarGroup.MMI -> HomeIcons.Tune
+        CarGroup.SPLIT -> HomeIcons.Screen
         CarGroup.SOUND -> HomeIcons.Sound
         CarGroup.CONNECTION -> HomeIcons.Car
         CarGroup.PLACES -> androidx.compose.material.icons.Icons.Filled.Place
@@ -284,8 +300,8 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
     val playerLeft by CarSettings.playerLeft.collectAsState()
     val theme by CarSettings.appTheme.collectAsState()
     val experimental by CarSettings.experimentalFeaturesEnabled.collectAsState()
-    val browserEngine by app.seb3thehacker.gearslip.browser.BrowserSettings.searchEngine.collectAsState()
-    val browserAdBlock by app.seb3thehacker.gearslip.browser.BrowserSettings.adBlock.collectAsState()
+    val browserEngine by BrowserSettings.searchEngine.collectAsState()
+    val browserAdBlock by BrowserSettings.adBlock.collectAsState()
 
     val opens = openChoices()
     val sizes = sizeChoices()
@@ -297,11 +313,15 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
     val places = androidx.compose.runtime.remember { app.seb3thehacker.gearslip.car.SavedPlaces.all(context) }
     androidx.compose.runtime.LaunchedEffect(Unit) { app.seb3thehacker.gearslip.call.Favourites.load(context) }
     val favourites by app.seb3thehacker.gearslip.call.Favourites.list.collectAsState()
+    val startPanel by CarSettings.startPanel.collectAsState()
     fun summary(group: CarGroup) = when (group) {
         CarGroup.APPS -> listOf(str(R.string.car_apps_sub))
         CarGroup.FAVOURITES -> favourites.map { it.name.substringBefore(' ').ifBlank { it.number } }
             .ifEmpty { listOf(str(R.string.favourites_sub)) }
         CarGroup.SCREEN -> listOf(opens.label(open), sizes.label(scale), themes.label(theme))
+        CarGroup.SPLIT -> listOf(str(startPanel.label))
+        CarGroup.DRIVES -> listOf(str(R.string.drive_sub))
+        CarGroup.MMI -> listOf(str(R.string.mmi_sub))
         CarGroup.NAV_BAR -> listOf(navBars.label(navBar), str(if (playerLeft) R.string.summary_player_left else R.string.summary_player_right))
         CarGroup.SOUND -> listOf(
             str(
@@ -426,7 +446,7 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
                 else -> Unit
             }
             // The car's own Settings has no list of apps, and connecting is set up on the phone.
-            if (!group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES) Text(
+            if (!group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES && group != CarGroup.MMI && group != CarGroup.DRIVES) Text(
                 stringResource(R.string.car_group_same),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -550,6 +570,10 @@ val appColors by CarSettings.appColors.collectAsState()
                 Choice(stringResource(R.string.car_dark_mode), darkChoices(), darkStyle, CarSettings::setDarkStyle)
                 SettingsDivider()
             }
+            val accent by CarSettings.accent.collectAsState()
+            Choice(stringResource(R.string.car_accent), CarAccent.entries.map { it to stringResource(it.label) },
+                accent, CarSettings::setAccent)
+            SettingsDivider()
             Choice(stringResource(R.string.car_buttons), GsThemes.builtIn.map { it.id to it.name }, uiTheme, CarSettings::setUiTheme)
             SettingsDivider()
             Choice(stringResource(R.string.car_map_day_night), nightChoices(), night, CarSettings::setNightMode)
@@ -562,6 +586,9 @@ val appColors by CarSettings.appColors.collectAsState()
             SettingsDivider()
             WallpaperRows()
         }
+        CarGroup.DRIVES -> app.seb3thehacker.gearslip.car.DriveTools(car = false)
+        CarGroup.MMI -> MmiRows()
+        CarGroup.SPLIT -> SplitRows()
         CarGroup.NAV_BAR -> {
             Choice(stringResource(R.string.car_nav_bar), navBarChoices(), navBar, CarSettings::setNavBarMode)
             SettingsDivider()
@@ -576,6 +603,10 @@ val appColors by CarSettings.appColors.collectAsState()
             Toggle(stringResource(R.string.car_autoplay), autoplay, CarSettings::setAutoplay, note = stringResource(R.string.car_autoplay_note))
         }
         CarGroup.SOUND -> {
+            val language by CarSettings.voiceLanguage.collectAsState()
+            Choice(stringResource(R.string.voice_language), VoiceLanguage.entries.map { it to it.label },
+                language, CarSettings::setVoiceLanguage, note = stringResource(R.string.voice_language_note))
+            SettingsDivider()
             Toggle(
                 stringResource(R.string.car_spoken_directions),
                 speakDirections,
@@ -825,6 +856,9 @@ private fun <T> Choice(title: String, choices: List<Pair<T, String>>, selected: 
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     choices.forEach { (value, label) ->
                         DropdownMenuItem(
+                            leadingIcon = if (value is CarAccent && value != CarAccent.SYSTEM) {
+                                { androidx.compose.foundation.Canvas(Modifier.size(20.dp)) { drawCircle(value.night) } }
+                            } else null,
                             text = { Text(label, fontWeight = if (value == selected) FontWeight.Bold else FontWeight.Normal) },
                             onClick = {
                                 onSelect(value)
@@ -848,29 +882,122 @@ private fun Toggle(title: String, on: Boolean, onChange: (Boolean) -> Unit, note
     )
 }
 
-/** The page the car's Browser app opens, typed here instead of on the car's keyboard. */
+@Composable
+private fun SplitRows() {
+    val panel by CarSettings.startPanel.collectAsState()
+    val left by CarSettings.playerLeft.collectAsState()
+    val width by CarSettings.splitWidth.collectAsState()
+    val fraction = if (panel == SidePanel.NONE) 0f else width.fraction ?: 0.3f
+    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val panes = if (left) listOf(true, false) else listOf(false, true)
+        panes.forEach { side ->
+            if (!side || fraction > 0f) {
+                val colors = MaterialTheme.colorScheme
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.weight(if (side) fraction else 1f - fraction),
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (side) colors.primaryContainer else colors.surfaceVariant,
+                ) {
+                    Box(Modifier.heightIn(min = 88.dp).padding(6.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(if (side) panel.label else R.string.mmi_map),
+                            style = MaterialTheme.typography.labelLarge,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Choice(
+        stringResource(R.string.split_content), SidePanel.entries.map { it to stringResource(it.label) },
+        panel, CarSettings::setStartPanel, note = stringResource(R.string.split_note),
+    )
+    SettingsDivider()
+    Choice(
+        stringResource(R.string.split_side),
+        listOf(false to stringResource(R.string.car_right), true to stringResource(R.string.car_left)),
+        left, CarSettings::setPlayerLeft,
+    )
+    SettingsDivider()
+    Choice(
+        stringResource(R.string.split_width), splitWidthChoices(), width, CarSettings::setSplitWidth,
+        note = stringResource(R.string.split_size_note),
+    )
+}
+
+@Composable
+private fun MmiRows() {
+    val bindings by CarSettings.mmiBindings.collectAsState()
+    val lastCode by CarKeys.lastKeyCode.collectAsState()
+    SettingsRow(stringResource(R.string.mmi_group), subtitle = stringResource(R.string.mmi_note))
+    SettingsRow(
+        stringResource(R.string.mmi_last),
+        subtitle = lastCode?.let { stringResource(R.string.mmi_code, it) } ?: stringResource(R.string.mmi_waiting),
+    )
+    MmiButton.entries.forEach { button ->
+        val options = buildList<Pair<MmiAction?, String>> {
+            add(null to stringResource(button.defaultAction?.label ?: R.string.mmi_default))
+            MmiAction.entries.forEach { action ->
+                if (action != button.defaultAction && (action != MmiAction.OFF || button.defaultAction != null)) {
+                    add(action to stringResource(action.label))
+                }
+            }
+        }
+        SettingsDivider()
+        Choice(stringResource(button.label), options, bindings[button], { CarSettings.bindMmi(button, it) })
+    }
+    if (bindings.isNotEmpty()) {
+        SettingsDivider()
+        TextButton(onClick = { bindings.keys.forEach { CarSettings.bindMmi(it, null) } }) {
+            Text(stringResource(R.string.mmi_reset))
+        }
+    }
+}
+
+/** Presets and typed addresses share the existing startup URL preference. */
 @Composable
 private fun WebPageRow() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var url by remember { mutableStateOf(app.seb3thehacker.gearslip.AppSettings.startupUrl(context)) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        androidx.compose.material3.OutlinedTextField(
-            url,
-            {
-                url = it
-                app.seb3thehacker.gearslip.AppSettings.setStartupUrl(context, it)
-            },
+    val context = LocalContext.current
+    val bookmarks by BrowserSettings.bookmarks.collectAsState()
+    val choices = buildList<Pair<String?, String>> {
+        add("" to stringResource(R.string.browser_start_tiles))
+        add(BrowserSettings.YOUTUBE_HOME to "YouTube")
+        bookmarks.filter { it.url.trimEnd('/') != BrowserSettings.YOUTUBE_HOME }.forEach {
+            add(it.url to it.title.ifBlank { it.host }.take(24))
+        }
+        add(null to stringResource(R.string.browser_start_custom))
+    }
+    var saved by remember { mutableStateOf(AppSettings.startupUrl(context)) }
+    val preset = choices.firstOrNull { it.first == saved }?.first
+    // A deleted bookmark remains usable as a custom address. Keep the editor open
+    // while typing even when the text temporarily matches a preset.
+    var editing by remember { mutableStateOf(false) }
+    val selected = if (editing) null else preset
+
+    fun save(url: String) {
+        saved = url
+        AppSettings.setStartupUrl(context, url)
+        BrowserMemory.lastUrl = null
+    }
+
+    Choice(
+        stringResource(R.string.web_start_page), choices, selected,
+        onSelect = {
+            editing = it == null
+            if (it != null) save(it)
+        },
+        note = stringResource(R.string.web_page_note),
+    )
+    if (selected == null) {
+        OutlinedTextField(
+            saved,
+            ::save,
             label = { Text(stringResource(R.string.web_page)) },
-            placeholder = { Text("DuckDuckGo") },
+            placeholder = { Text("https://example.com") },
             singleLine = true,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            stringResource(R.string.web_page_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
 }

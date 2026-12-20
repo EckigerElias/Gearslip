@@ -78,6 +78,7 @@ internal class BuiltInApp(
 )
 
 internal object BuiltInApps {
+    val Trips = BuiltInApp("trips", "Trips & fuel", R.string.drive_tools, Icons.Filled.List, CarScreen.App("trips")) { it.open("trips") }
     val Web = BuiltInApp("web", "Browser", R.string.app_browser, Icons.Filled.Search, CarScreen.App("web")) { it.open("web") }
     val ScreenSharing = BuiltInApp("phone", "Screen sharing", R.string.app_screen_sharing, Icons.Filled.Share, CarScreen.App("phone")) { it.open("phone") }
     val Phone = BuiltInApp("dialer", "Phone", R.string.carset_phone, Icons.Filled.Call, CarScreen.App("dialer")) { it.open("dialer") }
@@ -90,7 +91,7 @@ internal object BuiltInApps {
     /** Hands the screen back to the car's own interface, like Android Auto's Exit. */
     val Exit = BuiltInApp("exit", "Exit", R.string.app_exit, CarGlyph, screen = null) { CarFocus.exitToCar() }
 
-    val all = listOf(Web, ScreenSharing, Phone, VehicleData, Settings, Exit, AllApps)
+    val all = listOf(Trips, Web, ScreenSharing, Phone, VehicleData, Settings, Exit, AllApps)
     private val byApp = all.associateWith { Entry(it.label, icon = null, builtIn = it) }
     val everyEntry: List<Entry> = byApp.values.toList()
 

@@ -127,7 +127,22 @@ object GsThemes {
     )
 
     val default = Flat
-    val builtIn = listOf(Tactile, Keycap, Flat)
+    val Sport = GsTheme(
+        id = "sport", name = "Sport",
+        control = ControlLook(
+            corner = 4.dp, lip = 2.dp, rimAlpha = 0.24f, sink = 1.dp,
+            pressedScale = 0.98f, holdMarker = HoldMarkerStyle.DOT,
+        ),
+    )
+    val Soft = GsTheme(
+        id = "soft", name = "Soft",
+        control = ControlLook(
+            corner = 24.dp, topLight = 0.08f, shadow = 2.dp, shadowAlpha = 0.24f,
+            pressedScale = 0.94f, holdMarker = HoldMarkerStyle.DOT,
+        ),
+    )
+
+    val builtIn = listOf(Tactile, Keycap, Flat, Sport, Soft)
 
     fun byId(id: String?): GsTheme = builtIn.firstOrNull { it.id == id } ?: default
 }

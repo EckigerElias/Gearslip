@@ -21,7 +21,7 @@ internal object ServerSpeech {
     /** The model name most of these servers accept when the driver leaves it blank. */
     private const val DEFAULT_MODEL = "whisper-1"
 
-    fun transcribe(server: CarSettings.Server, wav: ByteArray): String {
+    fun transcribe(server: CarSettings.Server, wav: ByteArray, language: String): String {
         val url = OwnServer.endpoint(server.url, "/v1/audio/transcriptions", listOf("/transcriptions", "/inference"))
         val boundary = "gearslip" + System.nanoTime()
         val body = ByteArrayOutputStream().apply {
@@ -30,8 +30,7 @@ internal object ServerSpeech {
             }
             field("model", server.model.ifBlank { DEFAULT_MODEL })
             field("response_format", "json")
-            // Commands are matched in English, so a guessed language would only lose words.
-            field("language", "en")
+            field("language", language)
             write(
                 ("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"phrase.wav\"\r\n" +
                     "Content-Type: audio/wav\r\n\r\n").toByteArray(),

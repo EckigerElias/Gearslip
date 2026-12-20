@@ -9,6 +9,8 @@ import app.seb3thehacker.gearslip.call.CallUiState
 import app.seb3thehacker.gearslip.call.CarCalls
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The car's own buttons: steering wheel, rotary knob, D-pad and the hard keys around the screen.
@@ -21,11 +23,12 @@ import kotlinx.coroutines.flow.SharedFlow
  */
 object CarKeys {
 
-    /** A key that changes which screen is showing. */
-    enum class ScreenKey { BACK, HOME, MAP, MEDIA, PHONE }
+    private val shortcuts = MmiShortcuts()
+    private val lastCode = MutableStateFlow<Int?>(null)
+    val lastKeyCode: StateFlow<Int?> = lastCode
 
-    private val _screenKeys = MutableSharedFlow<ScreenKey>(extraBufferCapacity = 8)
-    val screenKeys: SharedFlow<ScreenKey> = _screenKeys
+    private val _screenKeys = MutableSharedFlow<MmiAction>(extraBufferCapacity = 8)
+    val screenKeys: SharedFlow<MmiAction> = _screenKeys
 
     private val _focusMoves = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -56,7 +59,11 @@ object CarKeys {
     private var appContext: Context? = null
     private val main = Handler(Looper.getMainLooper())
 
-    fun init(context: Context) { appContext = context.applicationContext }
+    fun init(context: Context) {
+        shortcuts.reset()
+        lastCode.value = null
+        appContext = context.applicationContext
+    }
 
     /** The keys that act on the media app. */
     private val MEDIA_KEYS = setOf(
@@ -70,6 +77,7 @@ object CarKeys {
      * this is what's asked for instead.
      */
     val WANTED = listOf(
+        KeyEvent.KEYCODE_SOFT_LEFT, KeyEvent.KEYCODE_SOFT_RIGHT,
         KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
         KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_STOP,
         KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST,
@@ -86,10 +94,28 @@ object CarKeys {
      * here knows, for the caller to log.
      */
     fun onKey(keyCode: Int, down: Boolean, longPress: Boolean): Boolean {
+        if (down) lastCode.value = keyCode
+        val enabled = focusSink != null && CarSettings.hasSeenSafetyWarning.value &&
+            !CarKeyboardVisibility.state.value && !(keyCode in FOCUS_KEYS && knobTaker is MapKnob)
+        when (val result = shortcuts.key(
+            keyCode, down, longPress, android.os.SystemClock.elapsedRealtime(), CarSettings.mmiBindings.value, enabled,
+        )) {
+            MmiShortcuts.Result.Consumed -> return true
+            MmiShortcuts.Result.Click -> {
+                focusKey(keyCode, true)
+                focusKey(keyCode, false)
+                return true
+            }
+            is MmiShortcuts.Result.Run -> {
+                _focusMoves.tryEmit(Unit)
+                GearslipLog.i("MMI: key=$keyCode action=${result.action}")
+                screen(result.action)
+                return true
+            }
+            MmiShortcuts.Result.Pass -> Unit
+        }
         if (keyCode in FOCUS_KEYS) {
-            if (knobTaker?.take(KnobEvent.Key(keyCode, down)) == true) return true
-            _focusMoves.tryEmit(Unit)
-            focusSink?.invoke(keyCode, down)
+            focusKey(keyCode, down)
             return true
         }
         if (!down) return keyCode in WANTED
@@ -110,15 +136,21 @@ object CarKeys {
             KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST -> voice()
             KeyEvent.KEYCODE_CALL -> call()
             KeyEvent.KEYCODE_ENDCALL -> endCall()
-            KeyEvent.KEYCODE_BACK -> if (knobTaker?.take(KnobEvent.Back) != true) screen(ScreenKey.BACK)
-            KeyEvent.KEYCODE_HOME -> screen(ScreenKey.HOME)
-            KEYCODE_NAVIGATION -> screen(ScreenKey.MAP)
-            KEYCODE_MEDIA -> screen(ScreenKey.MEDIA)
-            KEYCODE_TEL -> screen(ScreenKey.PHONE)
+            KeyEvent.KEYCODE_BACK -> if (knobTaker?.take(KnobEvent.Back) != true) screen(MmiAction.BACK)
+            KeyEvent.KEYCODE_HOME -> screen(MmiAction.HOME)
+            KEYCODE_NAVIGATION -> screen(MmiAction.MAP)
+            KEYCODE_MEDIA -> screen(MmiAction.MEDIA)
+            KEYCODE_TEL -> screen(MmiAction.PHONE)
             else -> return false
         }
         if (longPress) GearslipLog.i("keys: long press on $keyCode")
         return true
+    }
+
+    private fun focusKey(code: Int, down: Boolean) {
+        if (knobTaker?.take(KnobEvent.Key(code, down)) == true) return
+        _focusMoves.tryEmit(Unit)
+        focusSink?.invoke(code, down)
     }
 
     /** A turn of the rotary knob: each click moves focus one step, like Tab or Shift+Tab. */
@@ -144,7 +176,7 @@ object CarKeys {
     /** Answers a ringing call; with nothing ringing, opens the phone screen. */
     private fun call() = main.post {
         val context = appContext ?: return@post
-        if (CarCalls.state.value is CallUiState.Ringing) CarCalls.answer(context) else screen(ScreenKey.PHONE)
+        if (CarCalls.state.value is CallUiState.Ringing) CarCalls.answer(context) else screen(MmiAction.PHONE)
     }
 
     /**
@@ -158,7 +190,7 @@ object CarKeys {
         CarCalls.end(context)
     }
 
-    private fun screen(key: ScreenKey) { _screenKeys.tryEmit(key) }
+    private fun screen(key: MmiAction) { _screenKeys.tryEmit(key) }
 
     // aap_protobuf's KeyCode.proto: car-only keys past the end of Android's own range.
     const val KEYCODE_ROTARY_CONTROLLER = 65536

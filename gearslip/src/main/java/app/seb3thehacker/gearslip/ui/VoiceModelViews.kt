@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.seb3thehacker.gearslip.car.CarSettings
+import app.seb3thehacker.gearslip.car.VoiceLanguage
 import app.seb3thehacker.gearslip.speech.SpeechModels
 import app.seb3thehacker.gearslip.speech.SpeechModels.Model
 import app.seb3thehacker.gearslip.speech.SpeechModels.State
@@ -35,6 +37,13 @@ import app.seb3thehacker.gearslip.speech.SpeechModels.State
 internal fun VoiceModelSection() {
     val context = LocalContext.current
     remember { SpeechModels.init(context) }
+    val language by CarSettings.voiceLanguage.collectAsState()
+    if (language == VoiceLanguage.DE) {
+        SettingsSection(title = stringResource(R.string.voice_german_offline)) {
+            ModelRow(Model.CANARY, chosen = null)
+        }
+        return
+    }
     val selected by SpeechModels.selected.collectAsState()
     val final by SpeechModels.final.collectAsState()
     SettingsSection(title = stringResource(R.string.voice_live_title)) {
@@ -82,25 +91,28 @@ internal fun VoiceModelSection() {
 }
 
 @Composable
-private fun ModelRow(model: Model, chosen: Boolean) {
+private fun ModelRow(model: Model, chosen: Boolean?) {
+    val detail = if (chosen == null) stringResource(R.string.voice_canary_detail) else model.detail
     val context = LocalContext.current
     val state by SpeechModels.state(model).collectAsState()
     Column(
         Modifier
             .fillMaxWidth()
-            .selectable(chosen, role = Role.RadioButton) { SpeechModels.select(context, model) }
+            .then(if (chosen == null) Modifier else Modifier.selectable(chosen, role = Role.RadioButton) {
+                SpeechModels.select(context, model)
+            })
             .padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(chosen, onClick = null, modifier = Modifier.padding(8.dp))
+            if (chosen != null) RadioButton(chosen, onClick = null, modifier = Modifier.padding(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.voice_model_size, model.label, model.downloadMb), style = MaterialTheme.typography.titleMedium)
                 Text(
                     when (val s = state) {
-                        State.Ready -> stringResource(R.string.voice_downloaded, model.detail)
+                        State.Ready -> stringResource(R.string.voice_downloaded, detail)
                         is State.Downloading -> stringResource(R.string.voice_downloading, s.percent)
                         is State.Failed -> stringResource(R.string.cert_download_failed, s.reason)
-                        State.Missing -> model.detail
+                        State.Missing -> detail
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -74,7 +74,7 @@ fun CarDashboardScreen() {
 }
 
 @Composable
-private fun WeatherCard(context: Context) {
+internal fun WeatherCard(context: Context, compact: Boolean = false) {
     val state by Weather.state.collectAsState()
     val navigator = LocalCarNavigator.current
     LaunchedEffect(Unit) { Weather.refresh(context) }
@@ -85,7 +85,7 @@ private fun WeatherCard(context: Context) {
         shape = MaterialTheme.shapes.extraLarge,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(20.dp),
+            Modifier.fillMaxWidth().padding(if (compact) 10.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -106,7 +106,7 @@ private fun WeatherCard(context: Context) {
                         )
                         Text(w.place, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    NextHours(w.hours, Modifier.weight(1.3f))
+                    if (!compact) NextHours(w.hours, Modifier.weight(1.3f))
                 }
             }
         }
@@ -159,7 +159,7 @@ private val HOUR_WIDTH = 64.dp
 private const val RAIN_SHOWN = 20
 
 @Composable
-private fun AgendaCard(context: Context) {
+internal fun AgendaCard(context: Context) {
     val events by produceState<List<AgendaEvent>?>(cachedAgenda) {
         value = withContext(Dispatchers.IO) { fetchAgenda(context) }.also { cachedAgenda = it }
     }

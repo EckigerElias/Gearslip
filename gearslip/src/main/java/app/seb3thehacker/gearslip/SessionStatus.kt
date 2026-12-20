@@ -1,5 +1,6 @@
 package app.seb3thehacker.gearslip
 
+import app.seb3thehacker.gearslip.car.Trips
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -40,15 +41,18 @@ object SessionStatus {
     }
 
     fun projecting() {
+        Trips.begin()
         flow.value = Snapshot(Phase.PROJECTING, "Projecting", "Streaming to the head unit.")
     }
 
     fun failed(headline: String, detail: String) {
+        Trips.finish()
         flow.value = Snapshot(Phase.FAILED, headline, detail)
     }
 
     /** Keeps an earlier failure visible: a rejection is followed by a disconnect every time. */
     fun disconnected() {
+        Trips.finish()
         app.seb3thehacker.gearslip.wireless.WirelessAuto.driveEnded()
         if (flow.value.phase == Phase.FAILED) return
         flow.value = Snapshot(Phase.DISCONNECTED, "Disconnected", "The head unit is no longer connected.")

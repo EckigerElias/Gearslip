@@ -100,12 +100,12 @@ object CarAssistant {
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            _state.value = State(Phase.ERROR, reply = "Needs the microphone permission.", missingPermission = true)
+            _state.value = State(Phase.ERROR, reply = spoken("Needs the microphone permission.", "Bitte erlaube den Mikrofonzugriff."), missingPermission = true)
             return
         }
         // Android hands every app but the dialer a silent microphone during a call.
         if (CarCalls.state.value is CallUiState.Active) {
-            _state.value = State(Phase.ERROR, reply = "Voice commands work once the call ends.")
+            _state.value = State(Phase.ERROR, reply = spoken("Voice commands work once the call ends.", "Sprachbefehle sind nach dem Telefonat wieder verfügbar."))
             return
         }
         tts?.stop()
@@ -157,6 +157,7 @@ object CarAssistant {
             }
             override fun onStop(utteranceId: String?, interrupted: Boolean) { VoiceFocus.release() }
         })
+        engine.language = CarSettings.voiceLanguage.value.locale
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gearslip-assistant")
     }
 
@@ -180,6 +181,7 @@ object CarAssistant {
             // Stopped part way: whoever stopped it has already moved on.
             override fun onStop(utteranceId: String?, interrupted: Boolean) { VoiceFocus.release() }
         })
+        engine.language = java.util.Locale.getDefault()
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gearslip-say")
     }
 
@@ -213,7 +215,7 @@ object CarAssistant {
         cue: Boolean = true,
         onSpeaking: () -> Unit = {},
     ) {
-        val context = appContext ?: return onError("Speech isn't ready yet.")
+        val context = appContext ?: return onError(spoken("Speech isn't ready yet.", "Spracherkennung ist noch nicht bereit."))
         if (CarSettings.systemSpeech.value && SpeechRecognizer.isRecognitionAvailable(context)) {
             return systemListen(context, onListening, onPartial, onHeard, onResult, onError)
         }
@@ -260,7 +262,7 @@ object CarAssistant {
             override fun onResults(results: Bundle?) {
                 releaseRecognizer()
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (text.isBlank()) onError("Didn't catch that.") else onResult(text)
+                if (text.isBlank()) onError(spoken("Didn't catch that.", "Das habe ich nicht verstanden.")) else onResult(text)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -269,6 +271,7 @@ object CarAssistant {
         })
         r.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, CarSettings.voiceLanguage.value.locale.toLanguageTag())
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
@@ -285,11 +288,11 @@ object CarAssistant {
     }
 
     private fun errorMessage(code: Int): String = when (code) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Needs the microphone permission."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The speech recognizer is busy."
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "The speech recognizer needs a network it doesn't have."
-        else -> "Speech recognition failed."
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> spoken("Didn't catch that.", "Das habe ich nicht verstanden.")
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> spoken("Needs the microphone permission.", "Bitte erlaube den Mikrofonzugriff.")
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> spoken("The speech recognizer is busy.", "Die Spracherkennung ist beschäftigt.")
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> spoken("The speech recognizer needs a network it doesn't have.", "Die Spracherkennung braucht eine Netzwerkverbindung.")
+        else -> spoken("Speech recognition failed.", "Spracherkennung fehlgeschlagen.")
     }
 
     fun shutdown() {

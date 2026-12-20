@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import app.seb3thehacker.gearslip.car.theme.GsColors
 import app.seb3thehacker.gearslip.car.theme.GsIconBox
 import app.seb3thehacker.gearslip.car.theme.GsThemes
+import app.seb3thehacker.gearslip.car.theme.CarAccent
 import app.seb3thehacker.gearslip.AppSettings
 
 /**
@@ -72,6 +73,9 @@ fun CarSettingsScreen() {
     val autoplay by CarSettings.autoplay.collectAsState()
     val playerTitle by CarSettings.playerTitle.collectAsState()
     val playerLeft by CarSettings.playerLeft.collectAsState()
+    val navigator = LocalCarNavigator.current
+    val startPanel by CarSettings.startPanel.collectAsState()
+    val splitWidth by CarSettings.splitWidth.collectAsState()
     val navMic by CarSettings.navMic.collectAsState()
             val appColors by CarSettings.appColors.collectAsState()
     val theme by CarSettings.appTheme.collectAsState()
@@ -132,6 +136,11 @@ fun CarSettingsScreen() {
                             ),
                             darkStyle,
                         ) { CarSettings.setDarkStyle(it) }
+                    }
+                    item {
+                        val accent by CarSettings.accent.collectAsState()
+                        ChoiceRow(stringResource(R.string.car_accent),
+                            CarAccent.entries.map { it to stringResource(it.label) }, accent, CarSettings::setAccent)
                     }
                     item {
                         ChoiceRow(
@@ -200,20 +209,40 @@ fun CarSettingsScreen() {
                             playerTitle,
                         ) { CarSettings.setPlayerTitle(it) }
                     }
+                    item { SubGroup(stringResource(R.string.split_group)) }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SidePanel.entries.chunked(2).forEach { panels ->
+                                ChoiceButtons(panels.map { it to stringResource(it.label) }, startPanel) {
+                                    CarSettings.setStartPanel(it)
+                                    navigator.selectPanel(it)
+                                }
+                            }
+                        }
+                    }
+                    item { Note(stringResource(R.string.split_note)) }
+                    item {
+                        ChoiceRow(stringResource(R.string.split_width), splitWidthChoices(), splitWidth, CarSettings::setSplitWidth)
+                    }
                     item {
                         ChoiceRow(
-                            stringResource(R.string.car_player_beside_map),
+                            stringResource(R.string.split_side),
                             listOf(false to stringResource(R.string.car_right), true to stringResource(R.string.car_left)),
                             playerLeft,
                         ) { CarSettings.setPlayerLeft(it) }
                     }
-                    item { Note(stringResource(R.string.car_player_beside_map_note)) }
+                    item { Note(stringResource(R.string.split_size_note)) }
                     item {
                         SwitchRow(stringResource(R.string.car_autoplay), stringResource(R.string.car_autoplay_note), autoplay) { CarSettings.setAutoplay(it) }
                     }
                 }
                 2 -> {
                     item { Group(stringResource(R.string.car_group_sound)) }
+                    item {
+                        val language by CarSettings.voiceLanguage.collectAsState()
+                        ChoiceRow(stringResource(R.string.voice_language), VoiceLanguage.entries.map { it to it.label },
+                            language, CarSettings::setVoiceLanguage)
+                    }
                     item {
                         ChoiceRow(
                             stringResource(R.string.car_audio),
@@ -305,12 +334,24 @@ private fun Note(text: String) {
 }
 
 @Composable
+internal fun splitWidthChoices() = listOf(
+    SplitWidth.AUTO to stringResource(R.string.choice_auto),
+    SplitWidth.THIRD to "33 %",
+    SplitWidth.TWO_FIFTHS to "40 %",
+    SplitWidth.HALF to "50 %",
+)
+
+@Composable
 private fun <T> ChoiceRow(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     // On a wide screen the name sits beside its choices, which halves how far there is to scroll.
-    // Every row the same way, five choices too: Size alone dropped below its name, out of line
-    // with the rows around it.
+
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 720.dp) {
+        if (options.size >= 5) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                options.chunked(3).forEach { ChoiceButtons(it, selected, onSelect) }
+            }
+        } else if (maxWidth >= 720.dp) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(0.3f))
                 Box(Modifier.weight(0.7f)) { ChoiceButtons(options, selected, onSelect) }

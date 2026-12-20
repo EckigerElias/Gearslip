@@ -7,6 +7,7 @@ import app.seb3thehacker.gearslip.AppSettings
 import app.seb3thehacker.gearslip.audio.CarAudio
 import app.seb3thehacker.gearslip.car.theme.GsTheme
 import app.seb3thehacker.gearslip.car.theme.GsThemes
+import app.seb3thehacker.gearslip.car.theme.CarAccent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -86,6 +87,8 @@ private const val KEY_LOCATION_WARNING = "car_location_warning"
     private const val KEY_LAST_MEDIA = "car_last_media"
     private const val KEY_AUTOPLAY = "car_autoplay"
     private const val KEY_PLAYER_TITLE = "car_player_title"
+    private const val KEY_PANEL = "car_start_panel"
+    private const val KEY_PANEL_WIDTH = "car_panel_width"
     private const val KEY_PLAYER_LEFT = "car_player_left"
     private const val KEY_NAV_MIC = "car_nav_mic"
 private const val KEY_APP_COLORS = "car_app_colors"
@@ -148,6 +151,21 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
     private val lastMediaFlow = MutableStateFlow<String?>(null)
     private val autoplayFlow = MutableStateFlow(false)
     private val playerTitleFlow = MutableStateFlow(false)
+    private val panelFlow = MutableStateFlow(SidePanel.NONE)
+    val startPanel: StateFlow<SidePanel> = panelFlow
+    private val widthFlow = MutableStateFlow(SplitWidth.AUTO)
+    val splitWidth: StateFlow<SplitWidth> = widthFlow
+
+    fun setStartPanel(panel: SidePanel) {
+        panelFlow.value = panel
+        AppSettings.putString(app, KEY_PANEL, panel.name)
+    }
+
+    fun setSplitWidth(width: SplitWidth) {
+        widthFlow.value = width
+        AppSettings.putString(app, KEY_PANEL_WIDTH, width.name)
+    }
+
     private val playerLeftFlow = MutableStateFlow(false)
     private val navMicFlow = MutableStateFlow(true)
     private val appColorsFlow = MutableStateFlow(true)
@@ -157,6 +175,22 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
 
     /** How dark the car's dark mode goes; black until the driver picks another. */
     val darkStyle: StateFlow<DarkStyle> = darkStyleFlow
+    private val voiceFlow = MutableStateFlow(VoiceLanguage.EN)
+    val voiceLanguage: StateFlow<VoiceLanguage> = voiceFlow
+
+    fun setVoiceLanguage(language: VoiceLanguage) {
+        voiceFlow.value = language
+        AppSettings.putString(app, "voice_language", language.name)
+    }
+
+    private val accentFlow = MutableStateFlow(CarAccent.SYSTEM)
+    val accent: StateFlow<CarAccent> = accentFlow
+
+    fun setAccent(value: CarAccent) {
+        accentFlow.value = value
+        AppSettings.putString(app, "car_accent", value.name)
+    }
+
     private val uiThemeFlow = MutableStateFlow(GsThemes.default.id)
 
     /** Id of the [GsTheme] controls are drawn in; an unknown id falls back to the default. */
@@ -321,6 +355,14 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
             val (k, v) = it.split("=").takeIf { p -> p.size == 2 } ?: return@mapNotNull null
             k to v
         }.toMap()
+
+    private val bindingsFlow = MutableStateFlow<Map<MmiButton, MmiAction>>(emptyMap())
+    val mmiBindings: StateFlow<Map<MmiButton, MmiAction>> = bindingsFlow
+
+    fun bindMmi(button: MmiButton, action: MmiAction?) {
+        AppSettings.putString(app, "mmi_${button.name}", action?.name.orEmpty())
+        bindingsFlow.value = if (action == null) bindingsFlow.value - button else bindingsFlow.value + (button to action)
+    }
 
     private val navBarFlow = MutableStateFlow(NavBarMode.SHOW)
     val navBarMode: StateFlow<NavBarMode> = navBarFlow
@@ -581,6 +623,10 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
 
     fun init(context: Context) {
         app = context.applicationContext
+        bindingsFlow.value = MmiButton.entries.mapNotNull { button ->
+            val saved = AppSettings.getString(app, "mmi_${button.name}", "")
+            MmiAction.entries.find { it.name == saved }?.let { button to it }
+        }.toMap()
         scaleFlow.value = AppSettings.getString(app, KEY_SCALE, "1.0").toFloatOrNull() ?: 1f
         carDensityFlow.value = AppSettings.getString(app, KEY_DENSITY, "").toIntOrNull()?.takeIf { it in DENSITIES || it in CUSTOM_DENSITIES } ?: DENSITY_FROM_CAR
         mapSizeFlow.value = AppSettings.getString(app, KEY_MAP_SIZE, "").toIntOrNull()?.takeIf { it in MAP_SIZES } ?: MAP_SIZE_AUTO
@@ -593,9 +639,18 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
         darkStyleFlow.value = runCatching {
             DarkStyle.valueOf(AppSettings.getString(app, KEY_DARK_STYLE, DarkStyle.BLACK.name))
         }.getOrDefault(DarkStyle.BLACK)
+        val defaultVoice = if (java.util.Locale.getDefault().language == "de") VoiceLanguage.DE else VoiceLanguage.EN
+        val language = AppSettings.getString(app, "voice_language", defaultVoice.name)
+        voiceFlow.value = VoiceLanguage.entries.find { it.name == language } ?: defaultVoice
+        val accentName = AppSettings.getString(app, "car_accent", CarAccent.SYSTEM.name)
+        accentFlow.value = CarAccent.entries.find { it.name == accentName } ?: CarAccent.SYSTEM
         uiThemeFlow.value = AppSettings.getString(app, KEY_UI_THEME, GsThemes.default.id)
         autoplayFlow.value = AppSettings.getString(app, KEY_AUTOPLAY, "false") == "true"
         playerTitleFlow.value = AppSettings.getString(app, KEY_PLAYER_TITLE, "false") == "true"
+        val panel = AppSettings.getString(app, KEY_PANEL, "")
+        val width = AppSettings.getString(app, KEY_PANEL_WIDTH, "")
+        panelFlow.value = SidePanel.entries.find { it.name == panel } ?: SidePanel.NONE
+        widthFlow.value = SplitWidth.entries.find { it.name == width } ?: SplitWidth.AUTO
         playerLeftFlow.value = AppSettings.getString(app, KEY_PLAYER_LEFT, "false") == "true"
         navMicFlow.value = AppSettings.getString(app, KEY_NAV_MIC, "true") == "true"
         appColorsFlow.value = AppSettings.getString(app, KEY_APP_COLORS, "true") == "true"

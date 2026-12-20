@@ -112,7 +112,7 @@ fun AssistantOverlay(modifier: Modifier = Modifier) {
                 // What to say, until the driver starts saying it.
                 if (state.phase == CarAssistant.Phase.LISTENING && state.ready && state.heard.isBlank()) {
                     Text(
-                        stringResource(R.string.assist_examples),
+                        spoken(stringResource(R.string.assist_examples), "Sag „Navigiere nach Hause“, „Nächster Titel“ oder „Hilfe“."),
                         color = Color.White.copy(alpha = 0.6f),
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,

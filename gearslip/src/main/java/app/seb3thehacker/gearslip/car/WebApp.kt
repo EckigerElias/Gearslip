@@ -32,6 +32,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -103,6 +107,7 @@ fun WebApp(content: String) {
         AdBlockManager.ensureInitialized(context)
         AdBlockManager.refreshIfDue(context)
     }
+    val scope = rememberCoroutineScope()
     val open: (String) -> Unit = { url ->
         atStart = false
         web?.loadUrl(url)
@@ -224,6 +229,16 @@ fun WebApp(content: String) {
                     webViewClient = LoggingClient(ring, documentUrl, onStarted = { pageUrl = it }) { view ->
                         canGoForward = view.canGoForward()
                         pageUrl = view.url
+                        if (BrowserSettings.videoList.value && isYouTubePage(view.url)) {
+                            scope.launch {
+                                val script = withContext(Dispatchers.IO) {
+                                    context.assets.open("browser/youtube-video-list.js").bufferedReader().use { it.readText() }
+                                }
+                                // Navigation can finish while the asset is loading. The script also
+                                // checks the actual document and installs at most once per page.
+                                if (web === view && isYouTubePage(view.url)) view.evaluateJavascript(script, null)
+                            }
+                        }
                         pageTitle = view.title.orEmpty().takeUnless { it.startsWith("http") || it == "about:blank" }.orEmpty()
                     }
                     webChromeClient = object : WebChromeClient() {
@@ -377,6 +392,14 @@ private fun PlainHttpBanner(url: String?) {
             }
             GsIconButton(androidx.compose.material.icons.Icons.Filled.Close, stringResource(R.string.web_plain_http_hide), { hidden = hidden + site }, colors = buttons)
         }
+    }
+}
+
+private fun isYouTubePage(url: String?): Boolean {
+    val uri = url?.let(android.net.Uri::parse) ?: return false
+    return uri.scheme == "https" && when (uri.host) {
+        "m.youtube.com", "www.youtube.com", "youtube.com" -> true
+        else -> false
     }
 }
 

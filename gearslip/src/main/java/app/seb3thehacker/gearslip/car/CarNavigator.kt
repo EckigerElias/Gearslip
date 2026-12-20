@@ -42,7 +42,23 @@ sealed interface CarScreen {
     data class App(val id: String) : CarScreen
 }
 
-enum class SidePanel { NONE, CONTROLS, LYRICS }
+enum class SidePanel(@param:StringRes val label: Int) {
+    NONE(R.string.split_map_only),
+    CONTROLS(R.string.split_player),
+    LYRICS(R.string.storage_lyrics),
+    TODAY(R.string.split_today),
+    PINNED(R.string.split_apps),
+}
+
+enum class SplitWidth(val fraction: Float?) {
+    AUTO(null), THIRD(1f / 3), TWO_FIFTHS(0.4f), HALF(0.5f);
+
+    /** Keep at least half the display for the map and enough room for transport buttons. */
+    fun panelDp(total: Float): Float {
+        val desired = if (fraction == null) (total / 3.6f).coerceAtMost(340f) else total * fraction
+        return desired.coerceAtLeast(240f).coerceAtMost(total / 2)
+    }
+}
 
 /** One step on the breadcrumb trail: the screen it shows and the word for it in the trail. */
 data class Crumb(val screen: CarScreen, val label: String, @param:StringRes val labelRes: Int = 0) {
@@ -74,12 +90,31 @@ class CarNavigator(startId: String) {
 
     val current: CarScreen get() = stack.last().screen
 
+    private var previous: Crumb? = null
+    val previousDestination: CarScreen? get() = previous?.screen
+
+    /** Toggle between the last two views without adding another copy on every switch. */
+    fun previousScreen() {
+        val target = previous ?: return
+        if (target.screen == current) return
+        // The launcher can be between the two views. Drop it along with the
+        // departing view so returning to Home never puts Home on the stack twice.
+        val index = stack.lastIndexOf(target)
+        if (index >= 0) {
+            jumpTo(index)
+        } else {
+            previous = stack.last()
+            stack.add(target)
+        }
+    }
+
     var backInterceptor: (() -> Boolean)? = null
 
     /** Pushes a new step, unless it's the same screen already on top - tapping the button for
      * where you already are shouldn't grow the trail. */
     private fun push(screen: CarScreen, label: String, @StringRes labelRes: Int = 0) {
         if (stack.last().screen == screen) return
+        if (current != CarScreen.Apps) previous = stack.last()
         stack.add(Crumb(screen, label, labelRes))
     }
 
@@ -93,38 +128,41 @@ class CarNavigator(startId: String) {
 
     /** The one way back to a clean slate: resets the whole trail to just Home. */
     fun home() {
+        if (current != CarScreen.Home && current != CarScreen.Apps) previous = stack.last()
         stack.clear()
         stack.add(Crumb(CarScreen.Home, "Home", R.string.crumb_home))
     }
 
-    /**
-     * What the column beside the map on Home is showing, if anything. The player lives in one
-     * place at a time: with [SidePanel.CONTROLS] it moves into the column and the nav bar's pill
-     * steps aside; with [SidePanel.LYRICS] the column is all lyrics and the pill comes back.
-     * Every other screen has no room for the column, so there the pill stays in the nav bar.
-     */
     var sidePanel by mutableStateOf(SidePanel.NONE)
         private set
+    private var lastPanel = SidePanel.CONTROLS
 
-    /**
-     * The pill's dock button, an open/close switch for the panel: moves the player beside the map,
-     * going Home first if need be, or closes the panel when something is already there. Switching
-     * between the player and lyrics is done inside the panel itself.
-     */
-    fun togglePlayerDock() {
-        if (current != CarScreen.Home) {
-            sidePanel = SidePanel.CONTROLS
-            home()
-            return
-        }
-        sidePanel = if (sidePanel == SidePanel.NONE) SidePanel.CONTROLS else SidePanel.NONE
+    fun selectPanel(panel: SidePanel) {
+        sidePanel = panel
+        if (panel != SidePanel.NONE) lastPanel = panel
     }
 
-    fun showSidePlayer() { sidePanel = SidePanel.CONTROLS }
+    /** From an app the shortcut always brings the split into view first. */
+    fun toggleSplit() = togglePanel(lastPanel)
 
-    fun showSideLyrics() { sidePanel = SidePanel.LYRICS }
+    private fun togglePanel(panel: SidePanel) {
+        val close = current == CarScreen.Home && sidePanel != SidePanel.NONE
+        if (current != CarScreen.Home) home()
+        selectPanel(if (close) SidePanel.NONE else panel)
+    }
 
-    fun closeSidePanel() { sidePanel = SidePanel.NONE }
+    fun nextPanel() {
+        if (current != CarScreen.Home) home()
+        selectPanel(SidePanel.entries.getOrNull(sidePanel.ordinal + 1) ?: SidePanel.CONTROLS)
+    }
+
+    fun togglePlayerDock() = togglePanel(SidePanel.CONTROLS)
+
+    fun showSidePlayer() = selectPanel(SidePanel.CONTROLS)
+
+    fun showSideLyrics() = selectPanel(SidePanel.LYRICS)
+
+    fun closeSidePanel() = selectPanel(SidePanel.NONE)
 
     /** Component id of the app whose long-press menu (pin, close) is open, or null. */
     var appMenu by mutableStateOf<String?>(null)
@@ -160,13 +198,14 @@ class CarNavigator(startId: String) {
     /** Jumps straight to a step already on the trail, dropping everything after it - what
      * tapping a breadcrumb does. Index 0 (Home) is always on the trail, so this always succeeds. */
     fun jumpTo(index: Int) {
+        if (index in 0 until stack.lastIndex) previous = stack.last()
         while (stack.size > index + 1) stack.removeAt(stack.lastIndex)
     }
 
     /** One step back, same as tapping the crumb before the current one. */
     fun back() {
         if (backInterceptor?.invoke() == true) return
-        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+        if (stack.size > 1) previous = stack.removeAt(stack.lastIndex)
     }
 }
 

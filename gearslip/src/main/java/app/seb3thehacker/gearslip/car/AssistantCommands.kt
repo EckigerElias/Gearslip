@@ -40,11 +40,21 @@ object AssistantCommands {
         fromApp: Boolean,
         askServer: Boolean,
     ): String {
-        val heard = natural(heardRaw)
+        val heard = GermanCommands.canonical(natural(heardRaw))
         VoiceHelp.hide()
+        when (heard) {
+            "toggle split" -> navigator.toggleSplit()
+            "show player panel" -> { navigator.home(); navigator.showSidePlayer() }
+            "hide split" -> { navigator.home(); navigator.closeSidePanel() }
+            "swap sides" -> CarSettings.setPlayerLeft(!CarSettings.playerLeft.value)
+            "cycle panel" -> navigator.nextPanel()
+            "previous screen" -> navigator.previousScreen()
+            "show dashboard" -> navigator.dashboard()
+            else -> null
+        }?.let { return spoken("Done.", "Erledigt.") }
         if (heard in HELP_WORDS || heard.startsWith("what can i say") || heard.startsWith("what can you do")) {
             VoiceHelp.show()
-            return "Here's what you can say."
+            return spoken("Here's what you can say.", "Das kannst du sagen.")
         }
         if (heard.matches(Regex("(fuck|f\\*+) (you|off)( too)?"))) return "Fuck you too."
 
@@ -54,7 +64,7 @@ object AssistantCommands {
         navCommand(navigator, heard)?.let { return it }
         infoCommand(heard)?.let { return it }
         if (fromApp && (after(heard, CALL_TRIGGERS) != null || GIVE_A_CALL.matches(heard))) {
-            return "Calls can't be started from another app."
+            return spoken("Calls can't be started from another app.", "Andere Apps dürfen keine Anrufe starten.")
         }
         callCommand(context, heard)?.let { return it }
         openAppCommand(context, navigator, frame, heard)?.let { return it }
@@ -71,7 +81,7 @@ object AssistantCommands {
                 e.message ?: app.seb3thehacker.gearslip.OwnServer.UNREACHABLE
             }
         }
-        return "I don't know how to do that yet."
+        return spoken("I don't know how to do that yet.", "Diesen Befehl kenne ich noch nicht.")
     }
 
     /**
@@ -143,7 +153,7 @@ object AssistantCommands {
             }
         }
         var destination = after(text, NAVIGATE_TRIGGERS) ?: return null
-        if (destination.isBlank()) return "Where to?"
+        if (destination.isBlank()) return spoken("Where to?", "Wohin?")
 
         val entries = allEntries(context)
         // "go to Spotify" means the app, and "go to settings" the screen; "go to Target" is a place.
@@ -154,13 +164,13 @@ object AssistantCommands {
             return null
         }
         val navApps = entries.filter { it.template?.isNavigation == true }
-        if (navApps.isEmpty()) return "You don't have any navigation apps installed."
+        if (navApps.isEmpty()) return spoken("You don't have any navigation apps installed.", "Es ist keine Navigations-App installiert.")
 
         // "X with Organic Maps", "X on OsmAnd": split only when the end names a nav app, so a
         // place like "Starbucks on Main Street" stays whole.
-        var chosenApp = leadingApp?.let { name -> bestMatch(navApps, name) { it.label } ?: return "I couldn't find a navigation app called $name." }
+        var chosenApp = leadingApp?.let { name -> bestMatch(navApps, name) { it.label } ?: return spoken("I couldn't find a navigation app called $name.", "Ich finde keine Navigations-App namens $name.") }
         if (chosenApp == null) {
-            for (sep in listOf(" with ", " using ", " on ", " via ", " in ", " through ")) {
+            for (sep in listOf(" mit ", " with ", " using ", " on ", " via ", " in ", " through ")) {
                 val at = destination.lastIndexOf(sep)
                 if (at <= 0) continue
                 val app = bestMatch(navApps, destination.substring(at + sep.length)) { it.label } ?: continue
@@ -173,32 +183,36 @@ object AssistantCommands {
         // and AutoRoute picks the nearest result, and Organic Maps took "nearest" as part of the name.
         val (place, nearby) = plainPlace(destination)
         destination = place
-        if (destination.isBlank()) return "Where to?"
+        if (destination.isBlank()) return spoken("Where to?", "Wohin?")
         // "home", "work", or a name from Saved places: its address is the search.
-        var spoken: String? = null
+        var spokenPlace: String? = null
         SavedPlaces.match(context, destination)?.let { (slot, saved) ->
             val name = when (slot) {
-                SavedPlaces.HOME -> "home"
-                SavedPlaces.WORK -> "work"
+                SavedPlaces.HOME -> spoken("home", "Zuhause")
+                SavedPlaces.WORK -> spoken("work", "Arbeit")
                 else -> saved.label
             }
             if (saved.address.isBlank()) {
-                return "You haven't saved a $name address yet. Add it under Saved places in Gearslip's settings on your phone."
+                return spoken("You haven't saved a $name address yet. Add it under Saved places in Gearslip's settings on your phone.", "Speichere zuerst die Adresse für $name in den Gearslip-Einstellungen auf deinem Handy.")
             }
             destination = saved.address
-            spoken = if (slot == SavedPlaces.HOME) "home" else "to $name"
+            spokenPlace = when (slot) {
+                SavedPlaces.HOME -> spoken("home", "nach Hause")
+                SavedPlaces.WORK -> spoken("to work", "zur Arbeit")
+                else -> spoken("to $name", "zu $name")
+            }
         }
 
         val chosen = chosenApp ?: when {
             navApps.size == 1 -> navApps.first()
             else -> navApps.firstOrNull { it.componentId == CarSettings.lastNav.value } ?: navApps.first()
         }
-        val template = chosen.template ?: return "That's not a navigation app."
+        val template = chosen.template ?: return spoken("That's not a navigation app.", "Das ist keine Navigations-App.")
 
         CarServices.connectNav(template, frame, destination)
         navigator.home()
-        spoken?.let { return "Navigating $it with ${chosen.label}." }
-        return if (nearby) "Finding the nearest $destination with ${chosen.label}." else "Navigating to $destination with ${chosen.label}."
+        spokenPlace?.let { return spoken("Navigating $it with ${chosen.label}.", "Navigation $it mit ${chosen.label}.") }
+        return if (nearby) spoken("Finding the nearest $destination with ${chosen.label}.", "Ich suche $destination in der Nähe.") else spoken("Navigating to $destination with ${chosen.label}.", "Navigation zu $destination mit ${chosen.label}.")
     }
 
     /** [destination] without "a", "the nearest", "near me" and the like, and whether any of that said "close by". */
@@ -229,7 +243,7 @@ object AssistantCommands {
         val media = CarServices.media
 
         // "play Daft Punk on Metrolist": switch to that app first, if it's one we know.
-        for (sep in listOf(" on ", " in ", " from ", " with ", " using ")) {
+        for (sep in listOf(" auf ", " mit ", " on ", " in ", " from ", " with ", " using ")) {
             val at = query.lastIndexOf(sep)
             if (at <= 0) continue
             val apps = withContext(Dispatchers.IO) { app.seb3thehacker.gearslip.media.MediaCatalog.installed(context) }
@@ -238,7 +252,7 @@ object AssistantCommands {
             if (query.isEmpty() || query in RESUME_WORDS) {
                 CarServices.openMedia(wanted, autoplay = true)
                 navigator.media()
-                return "Opening ${wanted.label}."
+                return spoken("Opening ${wanted.label}.", "Ich öffne ${wanted.label}.")
             }
             if (CarServices.mediaApp.value?.component != wanted.component) {
                 CarServices.openMedia(wanted)
@@ -255,7 +269,7 @@ object AssistantCommands {
         // last, the way "play X" works on Android Auto.
         val phase = media.phase.value
         if (media.appLabel == null || phase == CarMedia.Phase.IDLE || phase == CarMedia.Phase.REJECTED) {
-            if (!CarServices.reopenLastMedia()) return "Open a music app first, then ask again."
+            if (!CarServices.reopenLastMedia()) return spoken("Open a music app first, then ask again.", "Öffne zuerst eine Musik-App.")
             navigator.media()
         }
         withTimeoutOrNull(APP_CONNECT_MS) {
@@ -263,12 +277,12 @@ object AssistantCommands {
                 (!media.canSearchLibrary && !media.now.value.canSearch)
             ) delay(200)
         }
-        val app = media.appLabel ?: return "Your music app didn't open in time. Try again."
+        val app = media.appLabel ?: return spoken("Your music app didn't open in time. Try again.", "Die Musik-App reagiert nicht. Versuche es noch einmal.")
         if (!media.canSearchLibrary && !media.now.value.canSearch) {
-            return "$app ignores voice searches. Pick something on its screen instead."
+            return spoken("$app ignores voice searches. Pick something on its screen instead.", "$app unterstützt keine Sprachsuche.")
         }
         media.playBestMatch(query)
-        return "Looking for $query on $app."
+        return spoken("Looking for $query on $app.", "Ich suche $query auf $app.")
     }
 
     private fun mediaCommand(heard: String): String? {
@@ -277,28 +291,28 @@ object AssistantCommands {
             "pause" in heard || heard.startsWith("stop") || heard == "quiet" || heard == "shut up" -> {
                 media.pause()
                 VoiceFocus.afterRelease { media.pause() }
-                "Paused."
+                spoken("Paused.", "Pausiert.")
             }
             "resume" in heard || "unpause" in heard || heard in RESUME_PHRASES ||
                 (heard.startsWith("play") && "playing" !in heard) -> {
                 if (!media.now.value.playing) media.togglePlay()
-                "Playing."
+                spoken("Playing.", "Wiedergabe läuft.")
             }
             "next" in heard || "skip" in heard || heard.startsWith("change the song") -> {
                 media.next()
-                "Skipping."
+                spoken("Skipping.", "Nächster Titel.")
             }
             "previous" in heard || "last song" in heard || "back song" in heard || "go back a song" in heard ||
                 "play that again" in heard || "replay" in heard -> {
                 media.previous()
-                "Playing the previous track."
+                spoken("Playing the previous track.", "Vorheriger Titel.")
             }
             ("what" in heard && "playing" in heard) || "what song" in heard || "who sings" in heard ||
                 "who's singing" in heard || "who is singing" in heard || "what's this song" in heard ||
                 "name of this song" in heard -> {
                 val now = media.now.value
-                if (now.isActive) listOf(now.title, now.artist).filter { it.isNotBlank() }.joinToString(" by ")
-                else "Nothing's playing."
+                if (now.isActive) listOf(now.title, now.artist).filter { it.isNotBlank() }.joinToString(spoken(" by ", " von "))
+                else spoken("Nothing's playing.", "Es läuft gerade keine Musik.")
             }
             else -> null
         }
@@ -307,30 +321,30 @@ object AssistantCommands {
     private fun navCommand(navigator: CarNavigator, heard: String): String? = when {
         heard == "go back" || heard == "back" -> {
             navigator.back()
-            "Going back."
+            spoken("Going back.", "Zurück.")
         }
         heard in EXIT_WORDS -> {
             BuiltInApps.Exit.open(navigator)
-            "Back to the car's screen."
+            spoken("Back to the car's screen.", "Zurück zum Fahrzeug.")
         }
         "go home" in heard || heard == "home" || heard == "home screen" || "go to the home screen" in heard -> {
             navigator.home()
-            "Heading home."
+            spoken("Heading home.", "Zur Startseite.")
         }
         "open apps" in heard || heard == "apps" || "app list" in heard || "all apps" in heard || "my apps" in heard || heard == "go to apps" -> {
             navigator.apps()
-            "Here are your apps."
+            spoken("Here are your apps.", "Hier sind deine Apps.")
         }
         "settings" in heard -> {
             navigator.settings()
-            "Opening settings."
+            spoken("Opening settings.", "Ich öffne die Einstellungen.")
         }
         "vehicle data" in heard || "car data" in heard -> {
             if (CarSettings.experimentalFeaturesEnabled.value && CarSettings.carSensorsEnabled.value) {
                 navigator.vehicleData()
-                "Opening vehicle data."
+                spoken("Opening vehicle data.", "Ich öffne die Fahrzeugdaten.")
             } else {
-                "Vehicle data is off. Turn it on under experimental features in settings."
+                spoken("Vehicle data is off. Turn it on under experimental features in settings.", "Aktiviere die Fahrzeugdaten unter experimentelle Funktionen.")
             }
         }
         else -> null
@@ -338,12 +352,12 @@ object AssistantCommands {
 
     private fun infoCommand(heard: String): String? = when {
         "what time" in heard || "what's the time" in heard || heard == "time" || "the time" in heard ->
-            "It's ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())}."
+            spoken("It's ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())}.", "Es ist ${DateFormat.getTimeInstance(DateFormat.SHORT, VoiceLanguage.DE.locale).format(Date())} Uhr.")
         "weather" in heard || "going to rain" in heard || "gonna rain" in heard || "how hot" in heard ||
             "how cold" in heard || "temperature outside" in heard -> {
             val data = (Weather.state.value as? WeatherState.Ready)?.data
-            if (data != null) "${data.temp}${data.tempUnit} and ${Weather.describe(data.code)} in ${data.place}."
-            else "I don't have the weather yet."
+            if (data != null) spoken("${data.temp}${data.tempUnit} and ${Weather.describe(data.code)} in ${data.place}.", "In ${data.place} sind es ${data.temp}${data.tempUnit}.")
+            else spoken("I don't have the weather yet.", "Ich habe noch keine Wetterdaten.")
         }
         else -> null
     }
@@ -354,15 +368,15 @@ object AssistantCommands {
                 ?: GIVE_A_CALL.find(heard)?.groupValues?.get(1)
                 ?: return null
             ).replace(Regex(" (?:on|at) (?:their |his |her )?(?:mobile|cell|phone|home|work)$"), "").trim()
-        if (name.isBlank()) return "Who should I call?"
-        if (!hasCallPermissions(context)) return "Gearslip needs the phone and contacts permissions first, from the phone screen."
+        if (name.isBlank()) return spoken("Who should I call?", "Wen soll ich anrufen?")
+        if (!hasCallPermissions(context)) return spoken("Gearslip needs the phone and contacts permissions first, from the phone screen.", "Erlaube Gearslip zuerst den Zugriff auf Telefon und Kontakte.")
 
         val match = withContext(Dispatchers.IO) {
             loadContacts(context).firstOrNull { it.name.lowercase().contains(name) }
-        } ?: return "I couldn't find $name in your contacts."
+        } ?: return spoken("I couldn't find $name in your contacts.", "Ich finde $name nicht in deinen Kontakten.")
 
         placeCall(context, match.number)
-        return "Calling ${match.name}."
+        return spoken("Calling ${match.name}.", "Ich rufe ${match.name} an.")
     }
 
     private suspend fun openAppCommand(
@@ -378,10 +392,10 @@ object AssistantCommands {
 
         // Gearslip's own apps come first in the list, so "phone" opens its dialer, not the phone's.
         val match = bestMatch(allEntries(context), wanted) { it.label }
-            ?: return "I couldn't find an app called $name."
+            ?: return spoken("I couldn't find an app called $name.", "Ich finde keine App namens $name.")
 
         launchEntry(match, navigator, frame)
-        return "Opening ${match.label}."
+        return spoken("Opening ${match.label}.", "Ich öffne ${match.label}.")
     }
 
     private val EXIT_WORDS = setOf("exit", "exit gearslip", "close gearslip", "quit", "quit gearslip", "open exit")

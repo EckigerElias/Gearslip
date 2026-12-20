@@ -35,6 +35,20 @@ object VoiceHelp {
     fun hide() { _shown.value = false }
 
     /** Say this, and this happens. Kept in step with [AssistantCommands]. */
+    val german = listOf(
+        "Navigiere nach Hause" to "Gespeichertes Ziel",
+        "Fahr nach Berlin mit Organic Maps" to "Ziel und Navi auswählen",
+        "Spiele Kraftwerk auf Spotify" to "Musik suchen",
+        "Pause · Weiter · Nächster Titel" to "Musik steuern",
+        "Was läuft gerade?" to "Titel und Interpret",
+        "Ruf Anna an" to "Kontakt anrufen",
+        "Öffne Browser · Zeig mir die Apps" to "App öffnen",
+        "Karte und Musik · Nur Karte" to "Splitscreen ändern",
+        "Seiten tauschen" to "Player verschieben",
+        "Wie spät ist es? · Wetter" to "Uhrzeit und Wetter",
+        "Zurück · Einstellungen · Beenden" to "Gearslip bedienen",
+    )
+
     val COMMANDS = listOf(
         "Navigate to…" to "Directions there. Add \"with Organic Maps\" to pick the app",
         "Play…" to "A song, artist, or album in the open music app",
@@ -70,7 +84,7 @@ fun VoiceHelpOverlay(modifier: Modifier = Modifier) {
         Column(Modifier.padding(20.dp)) {
             Row(Modifier.fillMaxWidth()) {
                 Text(
-                    "You can say",
+                    spoken("You can say", "Das kannst du sagen"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f).padding(top = 6.dp),
@@ -82,7 +96,7 @@ fun VoiceHelpOverlay(modifier: Modifier = Modifier) {
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                VoiceHelp.COMMANDS.forEach { (say, does) ->
+                (if (CarSettings.voiceLanguage.value == VoiceLanguage.DE) VoiceHelp.german else VoiceHelp.COMMANDS).forEach { (say, does) ->
                     Column(Modifier.fillMaxWidth()) {
                         Text(say, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(does, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

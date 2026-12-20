@@ -56,6 +56,7 @@ internal fun BrowserSettingsRows(webPageRow: @Composable () -> Unit) {
     val bookmarks by BrowserSettings.bookmarks.collectAsState()
     val engine by BrowserSettings.searchEngine.collectAsState()
     val adBlock by BrowserSettings.adBlock.collectAsState()
+    val videoList by BrowserSettings.videoList.collectAsState()
     val youTube by BrowserSettings.youTubeAdBlock.collectAsState()
     val lists by BrowserSettings.filterLists.collectAsState()
     var addingBookmark by remember { mutableStateOf(false) }
@@ -64,6 +65,11 @@ internal fun BrowserSettingsRows(webPageRow: @Composable () -> Unit) {
     webPageRow()
     SettingsDivider()
     SearchEngineRow(engine)
+    SettingsDivider()
+    SwitchRow(
+        stringResource(R.string.browser_video_list), videoList, BrowserSettings::setVideoList,
+        stringResource(R.string.browser_video_list_note),
+    )
 
     SettingsDivider()
     Text(

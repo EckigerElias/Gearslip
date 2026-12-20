@@ -4,6 +4,33 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import app.seb3thehacker.gearslip.R
+
+enum class CarAccent(val label: Int, val day: Color, val night: Color) {
+    SYSTEM(R.string.accent_system, Color.Unspecified, Color.Unspecified),
+    RED(R.string.accent_red, Color(0xFFAB192B), Color(0xFFFF9095)),
+    AMBER(R.string.accent_amber, Color(0xFF865000), Color(0xFFFFBD55)),
+    BLUE(R.string.accent_blue, Color(0xFF0058AA), Color(0xFF8AC4FF)),
+    TEAL(R.string.accent_teal, Color(0xFF006961), Color(0xFF5FDCCE)),
+    VIOLET(R.string.accent_violet, Color(0xFF6936A6), Color(0xFFCBA6FF)),
+}
+
+fun ColorScheme.withAccent(accent: CarAccent, dark: Boolean): ColorScheme {
+    if (accent == CarAccent.SYSTEM) return this
+    val main = if (dark) accent.night else accent.day
+    val ink = if (dark) Color.Black else Color.White
+    val container = lerp(ink, main, if (dark) 0.32f else 0.16f)
+    val onContainer = if (dark) Color.White else Color.Black
+    return copy(
+        primary = main, onPrimary = ink, surfaceTint = main,
+        inversePrimary = if (dark) accent.day else accent.night,
+        primaryContainer = container, onPrimaryContainer = onContainer,
+        secondary = main, onSecondary = ink,
+        secondaryContainer = container, onSecondaryContainer = onContainer,
+        tertiary = main, onTertiary = ink,
+        tertiaryContainer = container, onTertiaryContainer = onContainer,
+    )
+}
 
 /**
  * The phone's Material You colours, with its accent washed over the surfaces. Material You's own

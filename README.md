@@ -31,7 +31,7 @@ Questions, ideas? [Join the discussion on Matrix](https://matrix.to/#/!mf0_mgBd5
 | **Music** | Any app built for car screens, with Now Playing, Up Next, search, and lyrics. Spotify plays through Gearslip's own player. |
 | **Calls** | Dial or search contacts, and answer or decline on the car screen. Calls use the car's Bluetooth. |
 | **Messages** | Read aloud on arrival, with a reply by voice or a quick reply. |
-| **Voice** | "Navigate to the nearest gas station", "play Daft Punk", "call Mom". Speech stays on the phone. Commands are in English for now. |
+| **Voice** | "Navigate to the nearest gas station", "play Daft Punk", "call Mom". Choose English or German under Sound and voice. For offline German download Canary and try "Navigiere nach Hause", "Nächster Titel" or "Hilfe". |
 | **Controls** | Touch, steering wheel buttons, control knobs, and D-pads. |
 | **Languages** | English and 19 more, some only partly translated. |
 | **Head units with Android** | Gearslip can be the home screen of an Android head unit, or of a spare phone or tablet on the dash. Turn on Use as launcher in Settings > Connection. |

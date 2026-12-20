@@ -87,7 +87,7 @@ object SavedPlaces {
         address ?: "%.6f,%.6f".format(Locale.US, location.latitude, location.longitude)
     }
 
-    private suspend fun locate(context: Context): Location? {
+    internal suspend fun locate(context: Context): Location? {
         if (!hasLocationPermission(context)) return null
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
         val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)

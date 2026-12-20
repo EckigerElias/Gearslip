@@ -14,9 +14,12 @@ Last updated: November 11, 2026
 - **The certificate.** It stays on your phone. Gearslip never uploads, backs up, or logs it.
 - **Logs.** Gearslip writes a log of each connection to the phone. It leaves the phone only
   when you share it yourself, for example by attaching it to a GitHub issue.
-- **Your location.** Gearslip uses it only while a car is connected, so the car's map and
+- **Your location.** Gearslip uses it while a car is connected, so the car's map and
   weather work, and with Allow all the time, so the map keeps working with the phone locked.
-  It sends the location nowhere except to the weather service listed below.
+  Trips & fuel also uses GPS during projection to estimate distance. It stores the latest
+  parking coordinates and up to 30 trip summaries locally, without a route history. You can
+  clear both on the phone. Saving a spot or checking prices manually requests a current fix.
+  Choosing a destination passes it to your navigation app.
 - **What your car reports.** Speed, fuel, location, and the like go only to the apps on
   your phone that ask for them.
 
@@ -52,6 +55,7 @@ Each of these gets only what it needs, and each has its own privacy policy.
 
 | Service | When | What it receives |
 |---|---|---|
+| [Tankerkönig](https://creativecommons.tankerkoenig.de/) | Only when you request German fuel prices | Coordinates rounded to three decimal places and your personal API key, saved locally |
 | [Open-Meteo](https://open-meteo.com/en/terms) | When the car's dashboard shows the weather | Your phone's location |
 | BetterLyrics (lyrics-api.boidu.dev), [LRCLIB](https://lrclib.net), and KuGou | While the lyrics panel is open, for each song that plays | The song's title, artist, album, and length |
 | [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) | Once a day, to check for an update, unless you turn checks off | A request for the latest release |

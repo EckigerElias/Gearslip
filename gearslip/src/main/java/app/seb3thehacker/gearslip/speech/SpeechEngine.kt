@@ -15,6 +15,8 @@ import android.os.SystemClock
 import app.seb3thehacker.gearslip.GearslipLog
 import app.seb3thehacker.gearslip.audio.CarMic
 import app.seb3thehacker.gearslip.car.CarSettings
+import app.seb3thehacker.gearslip.car.VoiceLanguage
+import app.seb3thehacker.gearslip.car.spoken
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -78,6 +80,7 @@ object SpeechEngine {
     private var recognizer: OnlineRecognizer? = null
     private var loadedModel: SpeechModels.Model? = null
     @Volatile private var finalRecognizer: OfflineRecognizer? = null
+    @Volatile private var loadedLanguage = ""
     @Volatile private var loadedFinal: SpeechModels.Model? = null
 
     /**
@@ -96,7 +99,7 @@ object SpeechEngine {
         SpeechModels.init(app)
         // Kroko first, alone: loading both at once slowed it from a fraction of a second to six.
         worker.execute {
-            ensureLoaded(app)
+            if (CarSettings.voiceLanguage.value == VoiceLanguage.EN) ensureLoaded(app)
             if (final) finalWorker.execute { ensureFinalLoaded(app) }
         }
     }
@@ -149,13 +152,18 @@ object SpeechEngine {
     ) {
         val app = context.applicationContext
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            onError("Needs the microphone permission.")
+            onError(spoken("Needs the microphone permission.", "Bitte erlaube den Mikrofonzugriff."))
             return
         }
         val id = ++run
         fun post(block: () -> Unit) { main.post { if (id == run) block() } }
         val server = CarSettings.speechServer.value
-        if (server.on) {
+        val language = CarSettings.voiceLanguage.value
+        if (server.on || language == VoiceLanguage.DE) {
+            if (!server.on && !SpeechModels.isReady(app, SpeechModels.Model.CANARY)) {
+                onError("Lade für deutsche Offline-Sprachbefehle das Modell Canary auf dem Handy herunter.")
+                return
+            }
             worker.execute {
                 if (id != run) return@execute
                 VoiceFocus.acquire(app)
@@ -163,16 +171,20 @@ object SpeechEngine {
                     if (cue) cue()
                     if (id != run) return@execute
                     post(onListening)
-                    val wav = record(id, onSpeaking = { post(onSpeaking) }) ?: return@execute post { onError("Didn't catch that.") }
+                    val pcm = record(id, onSpeaking = { post(onSpeaking) }) ?: return@execute post { onError(spoken("Didn't catch that.", "Das habe ich nicht verstanden.")) }
                     if (id != run) return@execute
                     post(onHeard)
-                    val text = ServerSpeech.transcribe(server, wav).let(::clean)
-                    post { if (text.isEmpty()) onError("Didn't catch that.") else onResult(text) }
+                    val text = if (server.on) {
+                        clean(ServerSpeech.transcribe(server, ServerSpeech.wav(pcm, RATE), language.locale.language))
+                    } else {
+                        decodeGerman(app, pcm) ?: return@execute post { onError("Canary konnte nicht geladen werden.") }
+                    }
+                    post { if (text.isEmpty()) onError(spoken("Didn't catch that.", "Das habe ich nicht verstanden.")) else onResult(text) }
                 } catch (e: ServerSpeech.Failed) {
                     post { onError(e.message ?: ServerSpeech.UNREACHABLE) }
                 } catch (t: Throwable) {
                     GearslipLog.e("speech: listening failed", t)
-                    post { onError("The microphone isn't available right now.") }
+                    post { onError(spoken("The microphone isn't available right now.", "Das Mikrofon ist gerade nicht verfügbar.")) }
                 } finally {
                     VoiceFocus.release()
                 }
@@ -194,7 +206,7 @@ object SpeechEngine {
                 stream(app, r, id, onSpeaking = { post(onSpeaking) }, onPartial = { post { onPartial(it) } }, onStopped = { post(onHeard) })
             } catch (t: Throwable) {
                 GearslipLog.e("speech: listening failed", t)
-                return@execute post { onError("The microphone isn't available right now.") }
+                return@execute post { onError(spoken("The microphone isn't available right now.", "Das Mikrofon ist gerade nicht verfügbar.")) }
             } finally {
                 VoiceFocus.release()
             }
@@ -202,7 +214,7 @@ object SpeechEngine {
             main.postDelayed(idleUnload, IDLE_UNLOAD_MS)
             if (id != run) return@execute
             post(onHeard)
-            post { if (text.isEmpty()) onError("Didn't catch that.") else onResult(text) }
+            post { if (text.isEmpty()) onError(spoken("Didn't catch that.", "Das habe ich nicht verstanden.")) else onResult(text) }
         }
     }
 
@@ -273,7 +285,7 @@ object SpeechEngine {
         // Still loading (just connected, or back after going idle): the live words now beat
         // Parakeet's in several seconds.
         val wanted = SpeechModels.final.value
-        if (wanted == null || finalRecognizer == null || loadedFinal != wanted) {
+        if (wanted == null || finalRecognizer == null || loadedFinal != wanted || loadedLanguage != "en") {
             if (wanted != null) GearslipLog.i("speech: ${wanted.label} isn't loaded yet, keeping the live words")
             phrase.fill(0f)
             return last
@@ -282,7 +294,7 @@ object SpeechEngine {
         val started = SystemClock.uptimeMillis()
         // Held for the whole read, so a model swap or the idle unload can't free it mid-decode.
         val reread = synchronized(finalLock) {
-            val final = finalRecognizer?.takeIf { loadedFinal == wanted } ?: run { phrase.fill(0f); return last }
+            val final = finalRecognizer?.takeIf { loadedFinal == wanted && loadedLanguage == "en" } ?: run { phrase.fill(0f); return last }
             final.createStream().run {
                 try {
                     acceptWaveform(phrase.copyOf(held), RATE)
@@ -300,8 +312,31 @@ object SpeechEngine {
         return reread
     }
 
+    // The live English recognizer would discard German utterances before Canary sees them.
+    private fun decodeGerman(context: Context, pcm: ByteArray): String? {
+        main.removeCallbacks(idleUnload)
+        try {
+            val shorts = java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val samples = FloatArray(shorts.remaining()) { shorts.get() / 32768f }
+            return synchronized(finalLock) {
+                val model = ensureFinalLoaded(context, "de") ?: return null
+                model.createStream().run {
+                    try {
+                        acceptWaveform(samples, RATE)
+                        model.decode(this)
+                        clean(model.getResult(this).text)
+                    } finally {
+                        release()
+                    }
+                }
+            }
+        } finally {
+            main.postDelayed(idleUnload, IDLE_UNLOAD_MS)
+        }
+    }
+
     /**
-     * One phrase for the driver's own server, as 16 kHz mono WAV. With no model on the phone to
+     * One phrase as 16 kHz mono PCM. With no live model to
      * say when the driver has finished, loudness does: speech is anything well above the first
      * moments' background noise, and a second under it ends the phrase. Null when nobody spoke.
      */
@@ -344,7 +379,7 @@ object SpeechEngine {
             mic.close()
         }
         if (!spoke || id != run) return null
-        return ServerSpeech.wav(pcm.toByteArray(), RATE)
+        return pcm.toByteArray()
     }
 
     /** Loudness, as RMS of 16-bit samples, that counts as speech: this many times the background... */
@@ -353,9 +388,9 @@ object SpeechEngine {
     private const val MIN_SPEECH_RMS = 400.0
 
     /** The model that rereads the phrase, when one is chosen and downloaded; null otherwise. */
-    private fun ensureFinalLoaded(context: Context): OfflineRecognizer? = synchronized(finalLock) {
-        val model = SpeechModels.final.value ?: return null
-        if (finalRecognizer != null && loadedFinal == model) return finalRecognizer
+    private fun ensureFinalLoaded(context: Context, language: String = CarSettings.voiceLanguage.value.locale.language): OfflineRecognizer? = synchronized(finalLock) {
+        val model = if (language == "de") SpeechModels.Model.CANARY else SpeechModels.final.value ?: return null
+        if (finalRecognizer != null && loadedFinal == model && loadedLanguage == language) return finalRecognizer
         finalRecognizer?.release()
         finalRecognizer = null
         if (!SpeechModels.isReady(context, model)) return null
@@ -367,9 +402,9 @@ object SpeechEngine {
                 config = OfflineRecognizerConfig(
                     featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
                     modelConfig = if (model.modelType == "canary") {
-                        // English in, English out, and no punctuation: clean() strips it anyway.
+                        // Transcribe without translation, and no punctuation: clean() strips it anyway.
                         OfflineModelConfig(
-                            canary = OfflineCanaryModelConfig(path(model.encoder), path(model.decoder), srcLang = "en", tgtLang = "en", usePnc = false),
+                            canary = OfflineCanaryModelConfig(path(model.encoder), path(model.decoder), srcLang = language, tgtLang = language, usePnc = false),
                             tokens = path("tokens.txt"),
                             numThreads = threads(),
                         )
@@ -386,6 +421,7 @@ object SpeechEngine {
             )
         }.onSuccess {
             finalRecognizer = it
+            loadedLanguage = language
             loadedFinal = model
             GearslipLog.i("speech: loaded ${model.label} in ${SystemClock.uptimeMillis() - started} ms")
         }.onFailure {

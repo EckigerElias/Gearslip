@@ -1,6 +1,8 @@
 package app.seb3thehacker.gearslip.car
 
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import app.seb3thehacker.gearslip.car.theme.*
 import androidx.compose.foundation.layout.Arrangement
@@ -74,8 +76,7 @@ import kotlinx.coroutines.launch
  * map and the cards each keep their own space.
  *
  * The map is whatever navigation app was used last, brought back on its own. The player sits in
- * the nav bar's pill until its dock button moves it here; the column closes itself back to a
- * full-width map once nothing is playing.
+ * the nav bar unless docked. Weather, calendar and pinned apps also work without playback.
  */
 @Composable
 fun CarHome() {
@@ -100,7 +101,9 @@ fun CarHome() {
         if (onHome && seenHome[0]) CarServices.nav.replaceDeadSurface()
         if (onHome) seenHome[0] = true
     }
-    val splitScreen = phase == CarMedia.Phase.READY && now.isActive && panel != SidePanel.NONE
+    val splitScreen = panel != SidePanel.NONE
+    val hasMedia = phase == CarMedia.Phase.READY && now.isActive
+    val width by CarSettings.splitWidth.collectAsStateWithLifecycle()
     val playerLeft by CarSettings.playerLeft.collectAsStateWithLifecycle()
     // What the card showed last, so it still has something to show while it slides away.
     val shown = remember { androidx.compose.runtime.mutableStateOf(SidePanel.CONTROLS) }
@@ -110,7 +113,7 @@ fun CarHome() {
     // a gap all round. The map's surface keeps its size when the card comes and goes, so the app
     // only re-centres its map instead of drawing onto a new surface.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val column = (maxWidth / PLAYER_SHARE).coerceIn(PLAYER_MIN_WIDTH, PLAYER_MAX_WIDTH)
+        val column = width.panelDp(maxWidth.value).dp
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCardsAtEnd provides (splitScreen && playerLeft),
             LocalSidePanelInset provides if (splitScreen) column else 0.dp,
@@ -135,6 +138,8 @@ fun CarHome() {
                     bottom = LocalNavBarInset.current + CARD_GAP,
                 )
             when {
+                shown.value == SidePanel.TODAY || shown.value == SidePanel.PINNED || !hasMedia ->
+                    SideContent(shown.value, frame, card)
                 shown.value == SidePanel.LYRICS -> SideLyrics(now, card)
                 LocalShortScreen.current -> CoverPlayer(now, card)
                 else -> DockedPlayer(now, card)
@@ -143,12 +148,56 @@ fun CarHome() {
     }
 }
 
-/** The player takes one part in this many of the screen's width. */
-private const val PLAYER_SHARE = 3.6f
-
-/** Narrow enough to leave the map most of a small screen; on a wide one the map gets the extra room. */
-private val PLAYER_MIN_WIDTH = 240.dp
-private val PLAYER_MAX_WIDTH = 340.dp
+@Composable
+private fun SideContent(panel: SidePanel, frame: CarEnvironment.Frame, modifier: Modifier) {
+    val context = LocalContext.current.applicationContext
+    val navigator = LocalCarNavigator.current
+    Surface(modifier.gsPanelShadow(CARD_SHAPE), shape = CARD_SHAPE, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(panel.label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                GsIconButton(Icons.Filled.Close, stringResource(R.string.navbar_close_panel), navigator::closeSidePanel,
+                    size = 36.dp, iconSize = 20.dp)
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (panel) {
+                    SidePanel.TODAY -> {
+                        WeatherCard(context, compact = true)
+                        AgendaCard(context)
+                    }
+                    SidePanel.PINNED -> {
+                        val ids by CarSettings.pinnedApps.collectAsStateWithLifecycle()
+                        val entries = rememberAllEntries()
+                        val running = rememberRunningApps()
+                        val pins = ids.mapNotNull { id -> entries.find { it.componentId == id } }
+                        if (pins.isEmpty()) Text(stringResource(R.string.split_no_pins))
+                        pins.forEach { entry ->
+                            GsButton(
+                                onClick = { openApp(entry, running[entry.componentId], navigator, frame) },
+                                tone = GsTone.Tonal, modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(entry.shownLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        GsButton(onClick = navigator::apps, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.crumb_apps))
+                        }
+                    }
+                    else -> GsButton(
+                        onClick = { if (CarServices.mediaApp.value != null) navigator.media() else navigator.apps() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.split_empty)) }
+                }
+            }
+        }
+    }
+}
 
 /** Between the player card and the screen's edges, and the map's own cards beside it. */
 private val CARD_GAP = 12.dp
