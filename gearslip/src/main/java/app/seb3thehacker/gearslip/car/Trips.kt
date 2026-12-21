@@ -21,7 +21,45 @@ internal data class Spot(val lat: Double, val lon: Double, val time: Long) {
     }
 }
 
-internal data class Trip(val time: Long, val metres: Double, val seconds: Long) {
+internal data class Trip(
+    val time: Long,
+    val metres: Double,
+    val seconds: Long,
+    val peakKmh: Double? = null,
+    val movingMs: Long = 0,
+    val stoppedMs: Long = 0,
+) {
+    fun toJson(): JSONArray = JSONArray().put(time).put(metres).put(seconds)
+        .put(peakKmh ?: JSONObject.NULL).put(movingMs).put(stoppedMs)
+
+    companion object {
+        // Older summaries only stored the first three fields.
+        fun fromJson(t: JSONArray) = Trip(
+            t.getLong(0), t.getDouble(1), t.getLong(2),
+            t.optDouble(3).takeIf { it.isFinite() && it >= 0 }, t.optLong(4), t.optLong(5),
+        )
+    }
+
+    val average get() = 3.6 * metres / seconds.coerceAtLeast(1)
+}
+
+internal fun List<Trip>.inPeriod(days: Int, today: java.time.LocalDate, zone: java.time.ZoneId): List<Trip> {
+    if (days == 0) return this
+    val start = today.minusDays(days - 1L).atStartOfDay(zone).toInstant().toEpochMilli()
+    val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    return filter { it.time in start until end }
+}
+
+internal class TripStats(trips: List<Trip>) {
+    val metres = trips.sumOf { it.metres }
+    val seconds = trips.sumOf { it.seconds }
+    val meanKm = metres / 1000 / trips.size.coerceAtLeast(1)
+    val meanSeconds = seconds / trips.size.coerceAtLeast(1)
+    val longestMetres = trips.maxOfOrNull { it.metres } ?: 0.0
+    val longestSeconds = trips.maxOfOrNull { it.seconds } ?: 0L
+    val peakKmh = trips.mapNotNull { it.peakKmh }.maxOrNull()
+    val movingMs = trips.sumOf { it.movingMs }
+    val stoppedMs = trips.sumOf { it.stoppedMs }
     val average get() = 3.6 * metres / seconds.coerceAtLeast(1)
 }
 
@@ -33,6 +71,10 @@ internal class TripMeter(private val start: Long, private val wallTime: Long) {
     private var latestAt = 0L
     private var moving = false
     private var distance = 0.0
+    private var lastSpeed: Float? = null
+    private var peakKmh: Double? = null
+    private var movingMs = 0L
+    private var stoppedMs = 0L
 
     fun sample(point: Spot, at: Long, accuracy: Float, speed: Float?) {
         if (!point.valid || accuracy !in 0f..40f || at < start || at <= latestAt) return
@@ -52,6 +94,20 @@ internal class TripMeter(private val start: Long, private val wallTime: Long) {
             anchor = point
             anchorAt = at
         }
+        // Split each short interval between its endpoints. Never count lost GPS as a stop.
+        val current = speed?.takeIf { it in 0f..100f }
+        val previousSpeed = lastSpeed
+        val dt = at - latestAt
+        if (current != null) {
+            peakKmh = max(peakKmh ?: 0.0, current * 3.6)
+            if (previousSpeed != null && dt in 1..10_000) {
+                val rolling = (if (previousSpeed >= 0.8f) dt / 2 else 0L) +
+                    (if (current >= 0.8f) dt - dt / 2 else 0L)
+                movingMs += rolling
+                stoppedMs += dt - rolling
+            }
+        }
+        lastSpeed = current
         val previous = latest
         moving = if (speed != null) speed > 3f else previous != null &&
             previous.metresTo(point) > max(accuracy.toDouble(), 3.0 * (at - latestAt) / 1000)
@@ -60,7 +116,9 @@ internal class TripMeter(private val start: Long, private val wallTime: Long) {
     }
 
     fun parking(end: Long) = latest?.takeIf { !moving && end - latestAt in 0..60_000 }
-    fun summary(end: Long) = Trip(wallTime, distance, ((end - start) / 1000).coerceAtLeast(0))
+    fun summary(end: Long) = Trip(
+        wallTime, distance, ((end - start) / 1000).coerceAtLeast(0), peakKmh, movingMs, stoppedMs,
+    )
 }
 
 internal data class DriveData(
@@ -92,7 +150,7 @@ internal object Trips {
             val list = root.getJSONArray("trips")
             DriveData(spot, List(list.length()) { i ->
                 val t = list.getJSONArray(i)
-                Trip(t.getLong(0), t.getDouble(1), t.getLong(2))
+                Trip.fromJson(t)
             })
         }.getOrDefault(DriveData())
     }
@@ -127,7 +185,7 @@ internal object Trips {
         val root = JSONObject()
         data.parking?.let { root.put("park", JSONArray().put(it.lat).put(it.lon).put(it.time)) }
         val list = JSONArray()
-        data.history.forEach { list.put(JSONArray().put(it.time).put(it.metres).put(it.seconds)) }
+        data.history.forEach { list.put(it.toJson()) }
         root.put("trips", list)
         context?.let { AppSettings.putString(it, KEY, root.toString()) }
     }

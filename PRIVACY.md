@@ -16,10 +16,15 @@ Last updated: November 11, 2026
   when you share it yourself, for example by attaching it to a GitHub issue.
 - **Your location.** Gearslip uses it while a car is connected, so the car's map and
   weather work, and with Allow all the time, so the map keeps working with the phone locked.
-  Trips & fuel also uses GPS during projection to estimate distance. It stores the latest
+  Parking & trips uses GPS during projection to estimate distance, speed and time moving
+  or stopped. Gearslip stores the latest
   parking coordinates and up to 30 trip summaries locally, without a route history. You can
-  clear both on the phone. Saving a spot or checking prices manually requests a current fix.
+  clear both on the phone. Fuel remembers the confirmed fuel grade locally.
+  Saving a spot or checking prices manually requests a current fix.
   Choosing a destination passes it to your navigation app.
+- **Optional automations.** If enabled, Gearslip sends start or stop commands directly
+  to Blitzer.de PRO on this phone. No location or trip data is included. The other app
+  handles its own permissions and data collection.
 - **What your car reports.** Speed, fuel, location, and the like go only to the apps on
   your phone that ask for them.
 

@@ -623,6 +623,7 @@ private const val KEY_CLUSTER_VIDEO = "cluster_video_enabled"
 
     fun init(context: Context) {
         app = context.applicationContext
+        Dashboards.init(app)
         bindingsFlow.value = MmiButton.entries.mapNotNull { button ->
             val saved = AppSettings.getString(app, "mmi_${button.name}", "")
             MmiAction.entries.find { it.name == saved }?.let { button to it }

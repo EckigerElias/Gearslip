@@ -66,10 +66,30 @@ fun CarDashboardScreen() {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        ScreenHeader(stringResource(R.string.dash_today))
-        WeatherCard(context)
-        AgendaCard(context)
-        NotificationsSection()
+        val profile by Dashboards.profile.collectAsState()
+        ScreenHeader(stringResource(R.string.crumb_dashboard)) {
+            app.seb3thehacker.gearslip.car.theme.GsButton(
+                { Dashboards.select(context, (profile + 1) % DashboardLayout.COUNT) },
+            ) { Text(stringResource(R.string.widget_profile, profile + 1)) }
+        }
+        val layout by Dashboards.active.collectAsState()
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val single = maxWidth < 430.dp
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (row in layout.rows(single)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (tile in row) {
+                            Box(Modifier.weight(1f)) {
+                                DashboardWidget(tile.widget, context, row.size > 1)
+                            }
+                        }
+                        if (!single && row.size == 1 && !row.first().wide) {
+                            Box(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -261,4 +281,71 @@ private fun fetchAgenda(context: Context): List<AgendaEvent> {
             }
     }.onFailure { GearslipLog.w("calendar query failed: ${it.message}") }
     return events
+}
+
+@Composable
+private fun DashboardWidget(widget: DashWidget, context: Context, compact: Boolean) {
+    val nav = LocalCarNavigator.current
+    when (widget) {
+        DashWidget.WEATHER -> WeatherCard(context, compact)
+        DashWidget.NOTICES -> NotificationsSection()
+        DashWidget.AGENDA -> AgendaCard(context)
+        DashWidget.MEDIA -> {
+            val media by CarServices.media.now.collectAsState()
+            DashboardTile(widget, media.title.ifBlank { stringResource(R.string.crumb_media) }, media.artist) {
+                if (CarServices.mediaApp.value == null) nav.apps() else nav.media()
+            }
+        }
+        DashWidget.CLOCK -> {
+            val now by produceState(Date()) {
+                while (true) {
+                    value = Date()
+                    kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
+                }
+            }
+            DashboardTile(widget, android.text.format.DateFormat.getTimeFormat(context).format(now),
+                DateFormat.getDateInstance(DateFormat.MEDIUM).format(now)) { nav.settings() }
+        }
+        DashWidget.SPEED -> {
+            val speed by produceState<Int?>(null) {
+                while (true) {
+                    value = app.seb3thehacker.gearslip.notify.CarMotion.currentKmh
+                    kotlinx.coroutines.delay(1000)
+                }
+            }
+            DashboardTile(widget, (speed?.toString() ?: "—") + " km/h") { nav.open("trips") }
+        }
+        DashWidget.TRIP -> {
+            val data by Trips.state.collectAsState()
+            val trip = data.live ?: data.history.firstOrNull()
+            DashboardTile(widget, trip?.let { "%.1f km".format(it.metres / 1000) } ?: "—",
+                trip?.let { "%d:%02d:%02d · Ø %.1f km/h".format(it.seconds / 3600, it.seconds / 60 % 60, it.seconds % 60, it.average) }.orEmpty()
+            ) { nav.open("trips") }
+        }
+        DashWidget.BATTERY -> {
+            val battery by CarEnvironment.battery.collectAsState()
+            DashboardTile(widget, if (battery.percent < 0) "—" else "${battery.percent} %" + if (battery.charging) " ⚡" else "") {
+                nav.settings()
+            }
+        }
+        DashWidget.MAP -> DashboardTile(widget, stringResource(widget.label)) { nav.home() }
+        DashWidget.FUEL -> DashboardTile(widget, stringResource(widget.label)) { nav.open("fuel") }
+    }
+}
+
+@Composable
+private fun DashboardTile(widget: DashWidget, value: String, detail: String = "", open: () -> Unit) {
+    GsIconBox(
+        onClick = open,
+        modifier = Modifier.fillMaxWidth(),
+        colors = GsColors(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface),
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val label = stringResource(widget.label)
+            if (label != value) Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }

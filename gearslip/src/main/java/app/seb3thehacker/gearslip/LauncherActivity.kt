@@ -55,6 +55,7 @@ class LauncherActivity : ComponentActivity() {
         GearslipLog.init(this)
         GearslipLog.installCrashHandler()
         CarSettings.init(this)
+        DriveAutomations.init(this)
         app.seb3thehacker.gearslip.car.Trips.init(this)
         CarKeys.init(this)
         Prefetch.warm(this)

@@ -16,6 +16,16 @@ import app.seb3thehacker.gearslip.car.theme.GsIconBox
 import app.seb3thehacker.gearslip.car.theme.GsTone
 import app.seb3thehacker.gearslip.car.theme.gsColors
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import app.seb3thehacker.gearslip.car.theme.GsIconButton
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -102,6 +112,33 @@ fun WebApp(content: String) {
     var atStart by remember { mutableStateOf(content.isBlank() && BrowserMemory.lastUrl == null) }
     var pageUrl by remember { mutableStateOf<String?>(null) }
     val bookmarks by BrowserSettings.bookmarks.collectAsState()
+    val appFocus = LocalAppFocus.current
+    val toolbar = remember { FocusRequester() }
+    var pendingToolbar by remember { mutableStateOf(false) }
+    val keyboardVisible by CarKeyboardVisibility.state
+
+    fun showToolbar(): Boolean {
+        if (atStart || keyboardVisible || fieldText != null || address != null || newBookmark != null) return false
+        if (!CarFullscreen.active) return toolbar.requestFocus()
+        pendingToolbar = true
+        CarFullscreen.exit()
+        return true
+    }
+
+    // The full-screen button disappears on activation. Keep the knob on the page.
+    LaunchedEffect(fullscreen, pageFullscreen) {
+        if (fullscreen && pageFullscreen == null && !atStart && !keyboardVisible) web?.requestFocus()
+    }
+
+    LaunchedEffect(pendingToolbar, fullscreen, pageFullscreen) {
+        if (pendingToolbar && !fullscreen && pageFullscreen == null) {
+            pendingToolbar = false
+            if (!atStart && !keyboardVisible) toolbar.requestFocus()
+        }
+    }
+    DisposableEffect(appFocus, atStart) {
+        onDispose { appFocus?.browserHeaderFocused = false }
+    }
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         AdBlockManager.ensureInitialized(context)
@@ -157,7 +194,13 @@ fun WebApp(content: String) {
         onDispose { navigator.backInterceptor = null }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+        when (browserFocusMove(event.key, event.type, appFocus?.browserHeaderFocused == true, atStart, keyboardVisible)) {
+            BrowserFocusMove.TOOLBAR -> showToolbar()
+            BrowserFocusMove.PAGE -> web?.requestFocus() == true
+            null -> false
+        }
+    }) {
         // Back steps through the page's history first (the interceptor above), then leaves.
         // While the car keyboard is up for an address or a search, the header is where the
         // typing shows, fullscreen or not: the keyboard draws no field of its own, so the words
@@ -170,16 +213,19 @@ fun WebApp(content: String) {
                     .let { if (it.length > 40) "…" + it.takeLast(39) else it } + "|"
                 else -> pageTitle.takeUnless { atStart }.orEmpty().ifEmpty { stringResource(R.string.app_browser) }
             }
-            ScreenHeader(heading, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            ScreenHeader(heading, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                .onFocusChanged { appFocus?.browserHeaderFocused = it.hasFocus && !atStart }
+                .focusGroup()) {
                 val url = pageUrl
-                if (!atStart && url != null && url.startsWith("http")) {
+                val hasStar = !atStart && url != null && url.startsWith("http")
+                if (hasStar) {
                     val saved = remember(bookmarks, url) { BrowserSettings.isBookmarked(url) }
                     GsIconBox(
                         {
                             if (saved) BrowserSettings.removeBookmark(url) else BrowserSettings.addBookmark(pageTitle, url)
                             CarToasts.show(BrowserSettings, context.getString(if (saved) R.string.web_bookmark_removed else R.string.web_bookmark_added), CarToast.LENGTH_SHORT)
                         },
-                        Modifier.size(48.dp),
+                        Modifier.focusRequester(toolbar).size(48.dp),
                         gsColors(if (saved) GsTone.Tonal else GsTone.Neutral),
                         latched = saved,
                     ) {
@@ -195,7 +241,7 @@ fun WebApp(content: String) {
                 if (!atStart) GsIconButton(androidx.compose.material.icons.Icons.Filled.Search, stringResource(R.string.web_search), {
                     fieldText = null
                     address = ""
-                })
+                }, modifier = if (hasStar) Modifier else Modifier.focusRequester(toolbar))
                 if (canGoForward && !atStart) {
                     GsIconButton(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.web_forward), { web?.goForward() })
                 }
@@ -212,6 +258,11 @@ fun WebApp(content: String) {
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 WebView(context).apply {
+                    // AndroidView can dispatch directly to WebView, bypassing Compose preview.
+                    setOnKeyListener { _, code, event ->
+                        code == android.view.KeyEvent.KEYCODE_DPAD_UP &&
+                            event.action == android.view.KeyEvent.ACTION_DOWN && showToolbar()
+                    }
                     // The page a request belongs to, for telling first-party requests from
                     // third-party ones: shouldInterceptRequest runs off the UI thread, where a
                     // WebView's own url can't be read.
@@ -547,4 +598,22 @@ private const val FOCUS_TRACKING_JS = """
  */
 internal object BrowserMemory {
     @Volatile var lastUrl: String? = null
+}
+
+
+internal val LocalAppFocus = staticCompositionLocalOf<TaskbarFocus?> { null }
+
+internal enum class BrowserFocusMove { TOOLBAR, PAGE }
+
+internal fun browserFocusMove(
+    key: Key,
+    type: KeyEventType,
+    headerFocused: Boolean,
+    atStart: Boolean,
+    keyboardVisible: Boolean,
+): BrowserFocusMove? = when {
+    atStart || keyboardVisible || type != KeyEventType.KeyDown -> null
+    !headerFocused && key == Key.DirectionUp -> BrowserFocusMove.TOOLBAR
+    headerFocused && key == Key.DirectionDown -> BrowserFocusMove.PAGE
+    else -> null
 }

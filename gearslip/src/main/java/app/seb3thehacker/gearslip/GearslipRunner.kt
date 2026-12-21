@@ -1546,7 +1546,7 @@ class GearslipRunner(
                         videoSource = plain
                         plain.inputSurface?.let { projection.onSurfaceReady(it, width, height, config.density, videoFrameRate) }
                     }
-                    SessionStatus.projecting()
+                    SessionStatus.projecting(wireless)
                     screenShown = true
                     audioLink?.mayAskForSpeakers()
                     BluetoothAudioCheck.onProjecting()

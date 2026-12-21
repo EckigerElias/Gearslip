@@ -115,6 +115,7 @@
     <uses-feature android:name="android.hardware.usb.accessory" android:required="true" />
 
     <queries>
+    <package android:name="de.blitzer.plus" />
     <!-- Named directly: current builds have no launcher-category entry point for the MAIN/
          LAUNCHER query below to find, so the setup guide's Android Auto check needs this to see
          whether the package is installed at all. -->

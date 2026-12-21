@@ -23,6 +23,11 @@ object CarMotion {
     private var speed = 0f
     private var fixAt = 0L
 
+    private var hasSpeed = false
+    val currentKmh: Int?
+        get() = if (hasSpeed && SystemClock.elapsedRealtime() - fixAt < STALE_MS)
+            (speed * 3.6 + 0.5).toInt() else null
+
     val moving: Boolean
         get() = SystemClock.elapsedRealtime() - fixAt < STALE_MS && speed > MOVING_MS
 
@@ -34,6 +39,7 @@ object CarMotion {
         val l = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 app.seb3thehacker.gearslip.car.Trips.sample(location)
+                hasSpeed = location.hasSpeed() && location.speed in 0f..100f
                 speed = if (location.hasSpeed()) location.speed else 0f
                 fixAt = SystemClock.elapsedRealtime()
             }
@@ -43,6 +49,7 @@ object CarMotion {
     }
 
     fun stop(context: Context) {
+        hasSpeed = false
         listener?.let { l -> context.getSystemService(LocationManager::class.java)?.removeUpdates(l) }
         listener = null
     }

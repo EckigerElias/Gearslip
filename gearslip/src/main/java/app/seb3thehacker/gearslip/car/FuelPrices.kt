@@ -6,6 +6,8 @@ import app.seb3thehacker.gearslip.AppSettings
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -14,6 +16,29 @@ import org.json.JSONObject
 
 internal enum class Fuel(val id: String, val label: String) {
     E5("e5", "Super E5"), E10("e10", "Super E10"), DIESEL("diesel", "Diesel")
+}
+
+/** The phone and car may both be showing setup when the first selection is made. */
+internal class FuelSelection {
+    companion object {
+        val shared = FuelSelection()
+        private const val KEY = "fuel_grade"
+    }
+
+    private val current = MutableStateFlow<Fuel?>(null)
+    val grade = current.asStateFlow()
+
+    @Synchronized fun init(context: Context) {
+        val id = AppSettings.getString(context, KEY, "")
+        current.value = Fuel.entries.firstOrNull { it.id == id }
+    }
+
+    @Synchronized fun confirm(context: Context, fuel: Fuel) {
+        init(context)
+        if (current.value != null) return
+        AppSettings.putString(context, KEY, fuel.id)
+        current.value = fuel
+    }
 }
 
 internal data class Station(val name: String, val address: String, val km: Double, val prices: Map<Fuel, Double>)

@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import app.seb3thehacker.gearslip.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -27,7 +28,8 @@ class CarApp(
 object CarApps {
 
     val all: List<CarApp> = listOf(
-        CarApp("trips", "Trips & fuel", R.string.drive_tools, Icons.Filled.List) { DriveTools(car = true) },
+        CarApp("fuel", "Fuel", R.string.drive_fuel, Icons.Filled.LocalGasStation) { FuelScreen(car = true) },
+        CarApp("trips", "Parking & trips", R.string.drive_tools, Icons.Filled.List) { DriveTools(car = true) },
         CarApp("web", "Browser", R.string.app_browser, Icons.Filled.Search) {
             WebApp(content = ProjectedContent.resolve(LocalContext.current))
         },

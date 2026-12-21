@@ -107,7 +107,7 @@ fun CarSettingsScreen() {
                     item {
                         ChoiceRow(
                             stringResource(R.string.car_open_on_connect),
-                            listOf(CarSettings.HOME to stringResource(R.string.choice_open_home)) + CarApps.shown(launcher, LauncherMode.canCall(context)).map { it.id to stringResource(it.labelRes) },
+                            listOf(CarSettings.HOME to stringResource(R.string.choice_open_home), "dashboard" to stringResource(R.string.crumb_dashboard)) + CarApps.shown(launcher, LauncherMode.canCall(context)).map { it.id to stringResource(it.labelRes) },
                             open,
                         ) { CarSettings.setOpenOnConnect(it) }
                     }

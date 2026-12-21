@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -53,6 +54,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import app.seb3thehacker.gearslip.AppSettings
+import app.seb3thehacker.gearslip.DriveAutomations
+import app.seb3thehacker.gearslip.DriveLink
+import app.seb3thehacker.gearslip.car.DashboardLayout
 import app.seb3thehacker.gearslip.browser.BrowserSettings
 import app.seb3thehacker.gearslip.car.BrowserMemory
 import androidx.compose.runtime.setValue
@@ -91,6 +95,9 @@ enum class CarGroup(@param:StringRes val title: Int) {
     SCREEN(R.string.car_group_screen),
     NAV_BAR(R.string.car_group_nav_bar),
     DRIVES(R.string.drive_tools),
+    FUEL(R.string.drive_fuel),
+    DASHBOARD(R.string.crumb_dashboard),
+    AUTOMATIONS(R.string.auto_title),
     MMI(R.string.mmi_group),
     SPLIT(R.string.split_group),
     SOUND(R.string.car_group_sound),
@@ -117,6 +124,9 @@ private val CarGroup.icon: androidx.compose.ui.graphics.vector.ImageVector
         CarGroup.SCREEN -> HomeIcons.Screen
         CarGroup.NAV_BAR -> HomeIcons.Dock
         CarGroup.DRIVES -> Icons.Filled.Place
+        CarGroup.DASHBOARD -> HomeIcons.Screen
+        CarGroup.AUTOMATIONS -> HomeIcons.Tune
+        CarGroup.FUEL -> Icons.Filled.LocalGasStation
         CarGroup.MMI -> HomeIcons.Tune
         CarGroup.SPLIT -> HomeIcons.Screen
         CarGroup.SOUND -> HomeIcons.Sound
@@ -279,7 +289,7 @@ private fun navBarChoices() = listOf(
 private fun openChoices(): List<Pair<String, String>> {
     val context = LocalContext.current
     val apps = remember(context) { CarApps.shown(LauncherMode.enabled(context), LauncherMode.canCall(context)) }
-    return listOf(CarSettings.HOME to stringResource(R.string.choice_open_home)) + apps.map { it.id to stringResource(it.labelRes) }
+    return listOf(CarSettings.HOME to stringResource(R.string.choice_open_home), "dashboard" to stringResource(R.string.crumb_dashboard)) + apps.map { it.id to stringResource(it.labelRes) }
 }
 
 /**
@@ -321,6 +331,9 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
         CarGroup.SCREEN -> listOf(opens.label(open), sizes.label(scale), themes.label(theme))
         CarGroup.SPLIT -> listOf(str(startPanel.label))
         CarGroup.DRIVES -> listOf(str(R.string.drive_sub))
+        CarGroup.DASHBOARD -> listOf(str(R.string.widget_sub))
+        CarGroup.AUTOMATIONS -> listOf(str(R.string.auto_sub))
+        CarGroup.FUEL -> listOf(str(R.string.fuel_sub))
         CarGroup.MMI -> listOf(str(R.string.mmi_sub))
         CarGroup.NAV_BAR -> listOf(navBars.label(navBar), str(if (playerLeft) R.string.summary_player_left else R.string.summary_player_right))
         CarGroup.SOUND -> listOf(
@@ -446,7 +459,7 @@ internal fun CarGroupScreen(group: CarGroup, onBack: () -> Unit, onOpenRecommend
                 else -> Unit
             }
             // The car's own Settings has no list of apps, and connecting is set up on the phone.
-            if (!group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES && group != CarGroup.MMI && group != CarGroup.DRIVES) Text(
+            if (!group.isApp && group != CarGroup.APPS && group != CarGroup.CONNECTION && group != CarGroup.FAVOURITES && group != CarGroup.MMI && group != CarGroup.DRIVES && group != CarGroup.FUEL && group != CarGroup.DASHBOARD && group != CarGroup.AUTOMATIONS) Text(
                 stringResource(R.string.car_group_same),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -586,6 +599,9 @@ val appColors by CarSettings.appColors.collectAsState()
             SettingsDivider()
             WallpaperRows()
         }
+        CarGroup.DASHBOARD -> DashboardEditor()
+        CarGroup.AUTOMATIONS -> AutomationEditor()
+        CarGroup.FUEL -> app.seb3thehacker.gearslip.car.FuelScreen(car = false)
         CarGroup.DRIVES -> app.seb3thehacker.gearslip.car.DriveTools(car = false)
         CarGroup.MMI -> MmiRows()
         CarGroup.SPLIT -> SplitRows()
@@ -1126,4 +1142,31 @@ private fun WallpaperPhotoRow(dark: Boolean, single: Boolean) {
             }
         } else null,
     )
+}
+
+
+@Composable
+private fun AutomationEditor() {
+    val context = LocalContext.current
+    val rules by DriveAutomations.rules.collectAsState()
+    val status by DriveAutomations.status.collectAsState()
+    Choice(stringResource(R.string.auto_link), DriveLink.entries.map { it to stringResource(it.label) },
+        rules.link, { DriveAutomations.save(context, rules.copy(link = it)) })
+    SettingsDivider()
+    Choice(stringResource(R.string.auto_profile), listOf(-1 to stringResource(R.string.auto_keep)) +
+        (0 until DashboardLayout.COUNT).map { it to stringResource(R.string.widget_profile, it + 1) },
+        rules.profile, { DriveAutomations.save(context, rules.copy(profile = it)) },
+        note = stringResource(R.string.auto_profile_note))
+    SettingsDivider()
+    Toggle(stringResource(R.string.auto_start), rules.startBlitzer,
+        { DriveAutomations.save(context, rules.copy(startBlitzer = it)) },
+        note = stringResource(R.string.auto_permission))
+    SettingsDivider()
+    Toggle(stringResource(R.string.auto_stop), rules.stopBlitzer,
+        { DriveAutomations.save(context, rules.copy(stopBlitzer = it)) },
+        note = stringResource(R.string.auto_stop_note))
+    SettingsDivider()
+    Toggle(stringResource(R.string.auto_restore), rules.restoreProfile,
+        { DriveAutomations.save(context, rules.copy(restoreProfile = it)) })
+    status?.let { Text(stringResource(it), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
 }

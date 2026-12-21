@@ -2,6 +2,9 @@ package app.seb3thehacker.gearslip.car
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -34,21 +37,14 @@ private fun Action(car: Boolean, label: String, modifier: Modifier = Modifier.fi
 }
 
 @Composable
-internal fun DriveTools(car: Boolean) {
+private fun navigationAction(car: Boolean, onError: (Int) -> Unit): (String) -> Unit {
     val context = LocalContext.current
-    val data by Trips.state.collectAsState()
-    var tab by remember { mutableIntStateOf(0) }
-    var fuel by remember { mutableStateOf(Fuel.E10) }
-    var result by remember { mutableStateOf<FuelPrices.Result?>(null) }
-    var message by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val nav = if (car) LocalCarNavigator.current else null
     val apps = if (car) rememberAllEntries().filter { it.template?.isNavigation == true } else emptyList()
 
     fun open(uri: String) {
         if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }.isFailure) {
-            message = R.string.drive_no_map
+            onError(R.string.drive_no_map)
         }
     }
 
@@ -59,35 +55,38 @@ internal fun DriveTools(car: Boolean) {
         }
         val choice = apps.firstOrNull { it.componentId == CarSettings.lastNav.value } ?: apps.firstOrNull()
         val template = choice?.template
-        if (template == null) message = R.string.drive_no_map
+        if (template == null) onError(R.string.drive_no_map)
         else {
             CarServices.connectNav(template, CarEnvironment.frame.value, query)
             nav.home()
         }
     }
 
-    fun locate(forPrices: Boolean) {
+    return ::navigate
+}
+
+@Composable
+internal fun DriveTools(car: Boolean) {
+    val context = LocalContext.current
+    val data by Trips.state.collectAsState()
+    var tab by remember { mutableIntStateOf(0) }
+    var message by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val navigate = navigationAction(car) { message = it }
+
+    fun locate() {
         if (busy) return
-        if (forPrices && !FuelPrices.valid(AppSettings.getString(context, FuelPrices.KEY, ""))) {
-            message = R.string.drive_key_missing
-            return
-        }
         busy = true
         message = 0
-        if (forPrices) result = null
         scope.launch {
             try {
                 val point = currentSpot(context)
-                if (point == null) message = R.string.drive_no_fix
-                else if (forPrices) {
-                    result = FuelPrices.load(context, point)
-                    if (result == null) message = R.string.drive_error
-                } else Trips.park(point)
+                if (point == null) message = R.string.drive_no_fix else Trips.park(point)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Transport errors may contain the request URL, including the private key.
-                message = R.string.drive_error
+                message = R.string.drive_no_fix
             } finally {
                 busy = false
             }
@@ -97,7 +96,7 @@ internal fun DriveTools(car: Boolean) {
     val layout = if (car) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
     Column(layout.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(R.string.drive_park, R.string.drive_trips, R.string.drive_fuel).forEachIndexed { index, id ->
+            listOf(R.string.drive_park, R.string.drive_trips).forEachIndexed { index, id ->
                 Action(car, stringResource(id), Modifier.weight(1f), active = tab == index, enabled = !busy) {
                     tab = index
                     message = 0
@@ -118,17 +117,29 @@ internal fun DriveTools(car: Boolean) {
                             Action(car, stringResource(R.string.drive_map), active = true) { navigate(spot.coordinates) }
                         }
                         Action(car, stringResource(if (busy) R.string.drive_wait else R.string.drive_park_here),
-                            enabled = !busy) { locate(false) }
+                            enabled = !busy) { locate() }
                         Text(stringResource(R.string.drive_park_info))
                         if (!car && spot != null) TextButton({ Trips.park(null) }) { Text(stringResource(R.string.drive_park_clear)) }
                     }
                     1 -> {
                         data.live?.let {
                             Text(stringResource(R.string.drive_now), style = MaterialTheme.typography.titleMedium)
-                            TripRow(it)
+                            StatBlock(car) { TripRow(it) }
                         }
                         Text(stringResource(R.string.drive_history), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.drive_total, data.history.size, data.history.sumOf { it.metres } / 1000))
+                        var days by remember { mutableIntStateOf(0) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(7 to R.string.drive_period_week, 30 to R.string.drive_period_month,
+                                0 to R.string.drive_period_all).forEach { (period, label) ->
+                                Action(car, stringResource(label), Modifier.weight(1f), active = days == period) {
+                                    days = period
+                                }
+                            }
+                        }
+                        val zone = java.time.ZoneId.systemDefault()
+                        val history = data.history.inPeriod(days, java.time.LocalDate.now(zone), zone)
+                        if (history.isEmpty()) Text(stringResource(R.string.drive_empty))
+                        else TripOverview(car, history)
                         Text(stringResource(R.string.drive_trip_note), style = MaterialTheme.typography.bodySmall)
                         if (!car && data.history.isNotEmpty()) {
                             var confirm by remember { mutableStateOf(false) }
@@ -140,26 +151,9 @@ internal fun DriveTools(car: Boolean) {
                                 dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.cancel)) } },
                             )
                         }
-                        data.history.forEach { HorizontalDivider(); TripRow(it) }
-                    }
-                    2 -> {
-                        if (!car) FuelKey({ open(FuelPrices.SITE) }) { result = null; message = 0 }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Fuel.entries.forEach { item ->
-                                Action(car, item.label, Modifier.weight(1f), active = fuel == item) { fuel = item }
-                            }
-                        }
-                        Text(stringResource(R.string.drive_fuel_note), style = MaterialTheme.typography.bodySmall)
-                        Action(car, stringResource(if (busy) R.string.drive_wait else R.string.drive_lookup),
-                            active = true, enabled = !busy) { locate(true) }
-                        result?.let { prices ->
-                            Text(stamp(prices.time) + " · " + stringResource(R.string.drive_source))
-                            val stations = prices.stations.cheapest(fuel)
-                            if (stations.isEmpty()) Text(stringResource(R.string.drive_none))
-                            stations.forEach { station ->
-                                Action(car, stringResource(R.string.drive_station, station.prices.getValue(fuel),
-                                    station.name, station.km, station.address)) { navigate(station.address) }
-                            }
+                        history.forEach { trip ->
+                            HorizontalDivider()
+                            StatBlock(car) { TripRow(trip) }
                         }
                     }
                 }
@@ -169,11 +163,127 @@ internal fun DriveTools(car: Boolean) {
 }
 
 @Composable
+internal fun FuelScreen(car: Boolean) {
+    val context = LocalContext.current
+    val selection = remember { FuelSelection.shared.also { it.init(context) } }
+    val selected by selection.grade.collectAsState()
+    var draft by remember { mutableStateOf<Fuel?>(null) }
+    var result by remember { mutableStateOf<FuelPrices.Result?>(null) }
+    var message by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val navigate = navigationAction(car) { message = it }
+
+    fun locate() {
+        if (busy) return
+        if (!FuelPrices.valid(AppSettings.getString(context, FuelPrices.KEY, ""))) {
+            message = R.string.drive_key_missing
+            return
+        }
+        busy = true
+        message = 0
+        result = null
+        scope.launch {
+            try {
+                val point = currentSpot(context)
+                if (point == null) message = R.string.drive_no_fix
+                else {
+                    result = FuelPrices.load(context, point)
+                    if (result == null) message = R.string.drive_error
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Transport errors may contain the request URL, including the private key.
+                message = R.string.drive_error
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val layout = if (car) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
+    Column(layout.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val fuel = selected
+        if (fuel == null) {
+            Text(stringResource(R.string.fuel_choose), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.fuel_once))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Fuel.entries.forEach { item ->
+                    Action(car, item.label, Modifier.weight(1f), active = draft == item) { draft = item }
+                }
+            }
+            draft?.let { choice ->
+                Action(car, stringResource(R.string.fuel_lock, choice.label), active = true) {
+                    selection.confirm(context, choice)
+                }
+            }
+            return@Column
+        }
+        Text(stringResource(R.string.drive_fuel) + " · " + fuel.label, style = MaterialTheme.typography.titleMedium)
+        if (!car) FuelKey({
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FuelPrices.SITE))) }
+                .onFailure { message = R.string.drive_error }
+        }) { result = null; message = 0 }
+        if (message != 0) Text(stringResource(message), color = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.drive_fuel_note), style = MaterialTheme.typography.bodySmall)
+        Action(car, stringResource(if (busy) R.string.drive_wait else R.string.drive_lookup),
+            active = true, enabled = !busy) { locate() }
+        result?.let { prices ->
+            Text(stamp(prices.time) + " · " + stringResource(R.string.drive_source))
+            val stations = prices.stations.cheapest(fuel)
+            if (stations.isEmpty()) Text(stringResource(R.string.drive_none))
+            stations.forEach { station ->
+                Action(car, stringResource(R.string.drive_station, station.prices.getValue(fuel),
+                    station.name, station.km, station.address)) { navigate(station.address) }
+            }
+        }
+    }
+}
+
+private fun duration(seconds: Long) = "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+
+@Composable
+private fun StatBlock(car: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val modifier = if (car) Modifier.indication(source, FocusRingIndication).focusable(interactionSource = source)
+        .padding(8.dp) else Modifier
+    Column(Modifier.fillMaxWidth().then(modifier), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+}
+
+@Composable
+private fun TripOverview(car: Boolean, history: List<Trip>) {
+    val stats = remember(history) { TripStats(history) }
+    StatBlock(car) {
+        Text(stringResource(R.string.drive_total, history.size, stats.metres / 1000),
+            style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.drive_time_total, duration(stats.seconds), stats.average))
+        Text(stringResource(R.string.drive_average_trip, stats.meanKm, duration(stats.meanSeconds)))
+    }
+    StatBlock(car) {
+        Text(stringResource(R.string.drive_records, stats.longestMetres / 1000, duration(stats.longestSeconds)))
+        MotionStats(stats.peakKmh, stats.movingMs, stats.stoppedMs)
+        if (stats.movingMs + stats.stoppedMs > 0) {
+            Text(stringResource(R.string.drive_motion_note), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun MotionStats(peak: Double?, moving: Long, stopped: Long) {
+    if (peak != null) Text(stringResource(R.string.drive_peak, peak))
+    if (moving + stopped > 0) {
+        Text(stringResource(R.string.drive_motion, duration(moving / 1000), duration(stopped / 1000)))
+    }
+}
+
+@Composable
 private fun TripRow(trip: Trip) {
-    val duration = "%d:%02d:%02d".format(trip.seconds / 3600, trip.seconds / 60 % 60, trip.seconds % 60)
+    val duration = duration(trip.seconds)
     Text(stamp(trip.time))
     Text(stringResource(R.string.drive_stats, trip.metres / 1000, duration, trip.average),
         style = MaterialTheme.typography.titleMedium)
+    MotionStats(trip.peakKmh, trip.movingMs, trip.stoppedMs)
 }
 
 @Composable

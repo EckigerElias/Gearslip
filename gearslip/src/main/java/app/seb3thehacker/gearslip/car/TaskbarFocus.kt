@@ -22,6 +22,7 @@ import app.seb3thehacker.gearslip.GearslipLog
 
 /** One return destination per screen. Home remains mounted underneath other screens. */
 internal class TaskbarFocus(val screen: CarScreen) {
+    var browserHeaderFocused = false
     val content = FocusRequester()
     var apps: FocusRequester? = null
     var lastTile: FocusRequester? = null
@@ -51,6 +52,8 @@ internal fun switchZone(key: Key, type: KeyEventType, inContent: Boolean, keyboa
 internal fun Modifier.taskbarNavigation(focus: TaskbarFocus, keyboardVisible: Boolean): Modifier {
     val wake = LocalMapControlsWake.current
     return onPreviewKeyEvent { event ->
+        // The browser has an intermediate stop between the toolbar and the taskbar.
+        if (focus.browserHeaderFocused) return@onPreviewKeyEvent false
         if (!switchZone(event.key, event.type, inContent = true, keyboardVisible = keyboardVisible)) {
             return@onPreviewKeyEvent false
         }

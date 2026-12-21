@@ -40,18 +40,21 @@ object SessionStatus {
         if (now.phase == Phase.CONNECTING) flow.value = now.copy(stuckOn = link)
     }
 
-    fun projecting() {
+    fun projecting(wireless: Boolean = false) {
+        DriveAutomations.start(wireless)
         Trips.begin()
         flow.value = Snapshot(Phase.PROJECTING, "Projecting", "Streaming to the head unit.")
     }
 
     fun failed(headline: String, detail: String) {
+        DriveAutomations.finish()
         Trips.finish()
         flow.value = Snapshot(Phase.FAILED, headline, detail)
     }
 
     /** Keeps an earlier failure visible: a rejection is followed by a disconnect every time. */
     fun disconnected() {
+        DriveAutomations.finish()
         Trips.finish()
         app.seb3thehacker.gearslip.wireless.WirelessAuto.driveEnded()
         if (flow.value.phase == Phase.FAILED) return

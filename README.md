@@ -31,6 +31,8 @@ Questions, ideas? [Join the discussion on Matrix](https://matrix.to/#/!mf0_mgBd5
 | **Music** | Any app built for car screens, with Now Playing, Up Next, search, and lyrics. Spotify plays through Gearslip's own player. |
 | **Calls** | Dial or search contacts, and answer or decline on the car screen. Calls use the car's Bluetooth. |
 | **Messages** | Read aloud on arrival, with a reply by voice or a quick reply. |
+| **Dashboard** | Tap the car clock. Edit three profiles on the phone under Dashboard. Hold and drag widgets to reorder them or use the arrows. Tap the profile button in the car to cycle through layouts. |
+| **Automations** | Choose USB, wireless or both. Select a dashboard profile when projection starts and optionally restore the previous one on disconnect. The independent start and stop switches use the [Blitzer.de PRO interface](https://www.blitzer.de/questions/wie-richte-ich-den-automatischen-start-stopp-per-tasker-ein/). Start requires PRO to have display-over-other-apps access. Observe local traffic laws. |
 | **Voice** | "Navigate to the nearest gas station", "play Daft Punk", "call Mom". Choose English or German under Sound and voice. For offline German download Canary and try "Navigiere nach Hause", "Nächster Titel" or "Hilfe". |
 | **Controls** | Touch, steering wheel buttons, control knobs, and D-pads. |
 | **Languages** | English and 19 more, some only partly translated. |

@@ -136,7 +136,9 @@ fun CarUi() {
         // A start screen picked for the car may be one launcher mode hides, like Screen sharing.
         val start = CarSettings.openOnConnect.value
         val shown = CarApps.shown(LauncherMode.active.value, LauncherMode.canCall(appContext)).any { it.id == start }
-        CarNavigator(if (shown) start else CarSettings.HOME)
+        CarNavigator(if (shown) start else CarSettings.HOME).apply {
+            if (start == "dashboard") dashboard()
+        }
     }
     val startPanel by CarSettings.startPanel.collectAsState()
     LaunchedEffect(navigator, startPanel) { navigator.selectPanel(startPanel) }
@@ -382,7 +384,9 @@ fun CarUi() {
                                         CarScreen.VehicleData -> VehicleDataScreen()
                                         is CarScreen.Notifications -> NotificationsScreen(shown.replyTo)
                                         is CarScreen.Messages -> MessagesScreen(shown.packageName)
-                                        is CarScreen.App -> CarApps.find(shown.id)?.content?.invoke()
+                                        is CarScreen.App -> CompositionLocalProvider(
+                                            LocalAppFocus provides taskbarFocus.takeIf { shown == screen },
+                                        ) { CarApps.find(shown.id)?.content?.invoke() }
                                     }
                                 }
                             }
@@ -394,9 +398,11 @@ fun CarUi() {
                         CallPromptOverlay()
                         BluetoothPairOverlay()
                         PopupTimer()
-                        // The dashboard is already listing them, so it needs no popup.
+                        val dashboard by Dashboards.active.collectAsState()
+                        val showingNotices = screen == CarScreen.Dashboard &&
+                            dashboard.tiles.any { it.widget == DashWidget.NOTICES }
                         NotificationPopup(
-                            showNew = screen !is CarScreen.Notifications && screen != CarScreen.Dashboard,
+                            showNew = screen !is CarScreen.Notifications && !showingNotices,
                             modifier = Modifier.align(Alignment.TopEnd),
                         )
                         // Above the popup: a call is more urgent than any notification.
